@@ -715,6 +715,16 @@ inbox_steer_check() {  # <window> <task>
       else
         return 0
       fi
+      if fm_task_inbox_submit_stuck_doorbell "$backend" "$w" "$rec" "$(window_label "$w")"; then
+        # Our own doorbell, proven pending in the composer, was what held the
+        # worker; it is now submitted, so this counts as a delivery attempt.
+        if fm_task_inbox_clear_busy "$STATE" "$task" && fm_task_inbox_record_ring "$STATE" "$task" "$rec"; then
+          triage_log "steer-inbox stuck-busy doorbell submitted: $task ${rec##*/}"
+          return 0
+        fi
+        [ -f "$rec" ] || return 0
+        reason="stale: $w (steering-inbox busy bookkeeping unwritable: ${rec%/*} could not record the submitted stuck doorbell while $rec stays unhandled; inspect the inbox directory)"
+      fi
     fi
     verb=escalate
   elif [ "$verb" != retry ] && ! fm_task_inbox_clear_busy "$STATE" "$task"; then
