@@ -357,6 +357,8 @@ Ship briefs also tell the crewmate to verify `pwd -P` and `git rev-parse --show-
 Placement is proven only at launch, so `bin/fm-spawn.sh` also delivers the task id as `FM_TASK_ID` to every ship and scout through its backend-specific environment channel.
 The tracked primary hooks stand down under that marker when a firstmate-repo task worktree inherits them, and `bin/fm-test-run.sh` refuses to execute the behavior suite from the primary checkout while it is set; the runner's header owns that refusal.
 [`tests/fm-primary-hook-scope.test.sh`](../tests/fm-primary-hook-scope.test.sh) pins both hook directions, and [`tests/fm-test-run.test.sh`](../tests/fm-test-run.test.sh) pins the runner refusal.
+The same marker makes `bin/fm-session-start.sh`, `bin/fm-watch-arm.sh`, and `bin/fm-watch.sh` refuse to run, overriding a stale secondmate-home marker a retired home left in a reused pool slot, and `bin/fm-spawn.sh` refuses a fresh worker slot that still carries a retired home's markers or non-empty gitignored `state/`, `data/`, `config/`, or `projects/` dirs; empty dirs are not retired-home leftovers.
+[`tests/fm-worker-role-inert.test.sh`](../tests/fm-worker-role-inert.test.sh) pins the stale-slot stand-down; [`tests/fm-worker-pool-safety.test.sh`](../tests/fm-worker-pool-safety.test.sh) pins the pooled-slot residue boundary.
 
 ## No-mistakes gate authority boundary
 
@@ -393,7 +395,7 @@ For a domain whose subject is the firstmate repo itself, a deliberate `--no-proj
 The signal cannot be mixed with project names or omitted accidentally, and a populated home cannot be converted in place; the full seed contract is in [configuration.md](configuration.md#secondmate-routes-datasecondmatesmd).
 Herdr secondmate and child placement follows the launcher-binding contract in [Watching and task containers](herdr-backend.md#watching-and-task-containers).
 When seeded with `-`, the home is a durable treehouse lease under the secondmate id, so it survives with no live process and is not recycled by later `treehouse get` or pruning.
-Retirement or seed rollback returns the leased home; normal restart/recovery keeps it leased.
+Retirement or seed rollback follows the [secondmate provisioning retirement contract](../.agents/skills/secondmate-provisioning/SKILL.md#retirement-and-teardown); normal restart/recovery keeps it leased.
 If returning the lease fails during teardown, firstmate leaves the route and home intact instead of hiding a still-held lease.
 Seeding is transactional: if validation, cloning, initialization, or registry update fails, generated briefs, new homes, new project clones, and registry edits are rolled back.
 `local-only` projects stay with the main first mate because they merge into the main local checkout instead of a remote-backed PR path.
@@ -481,7 +483,8 @@ A pool worktree is only returned after teardown passes the slot-ownership proof:
 A slot's own owner claim, written by the spawn that takes it under the allocation lock and owned by [`bin/fm-wake-lib.sh`](../bin/fm-wake-lib.sh), covers a slot reassigned to another task, including one that left no record the scan could reach: a claim naming a different task releases nothing, even alongside that task's contradictory record - teardown warns, names the claimant, and finishes only the task's own cleanup - because Treehouse's own live process lease cannot answer ownership once the worker's exit releases it.
 Allocation and return serialize on one project lock per machine-local Firstmate tree: every home reachable through local parent links shares that lock, and a home seeded from another machine anchors its own, because a lock taken on this filesystem is neither held nor observable across that boundary.
 Before the worktree is returned, teardown concludes the task's own no-mistakes run when it is parked at a gate, including a run whose head the task copy cannot resolve - the shared runs-ledger continuation proof is the only recognition for that case, so cleanup never orphans a parked run the pipeline advanced past the submitted head.
-[`bin/fm-teardown.sh`](../bin/fm-teardown.sh)'s header owns the landed-work proofs, slot-ownership proof, endpoint-close refusal, PR-discovery fallback, pre-teardown run conclusion, and stale-lock recovery procedure; [`tests/fm-teardown-endpoint-safety.test.sh`](../tests/fm-teardown-endpoint-safety.test.sh) and [`tests/fm-secondmate-safety.test.sh`](../tests/fm-secondmate-safety.test.sh) pin the slot-collision boundary.
+After a successful return, `bin/fm-teardown.sh` removes worker-written `state/` only from a Treehouse pool slot of the task's own project when that project's history shares a root commit with this firstmate checkout (a separate firstmate clone such as a contribution checkout qualifies); retired-home markers and unrelated checkouts remain untouched, and a failed scrub retains task records for retry.
+Its header owns the landed-work proofs, slot-ownership proof, endpoint-close refusal, PR-discovery fallback, pre-teardown run conclusion, stale-lock recovery, and returned-slot scrub procedures; [`tests/fm-teardown-endpoint-safety.test.sh`](../tests/fm-teardown-endpoint-safety.test.sh), [`tests/fm-worker-slot-safety.test.sh`](../tests/fm-worker-slot-safety.test.sh), and [`tests/fm-teardown.test.sh`](../tests/fm-teardown.test.sh) pin the slot-collision and returned-slot boundaries.
 
 ## Optional Relay
 
