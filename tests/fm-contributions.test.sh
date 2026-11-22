@@ -66,13 +66,13 @@ test_stale_verdict() {
   local home out
   home=$(new_home stale)
   record "$home" changed 5 open mergeable
-  mutate_record "$home" changed ".records[0].verdict = {head:\"$HEAD_B\",actor:\"captain\",source:\"https://github.com/o/r/pull/5#issuecomment-8\",summary:\"choose contract\"}"
+  mutate_record "$home" changed ".records[0].checked_at=\"2026-09-16T07:39:59Z\" | .records[0].verdict = {head:\"$HEAD_B\",actor:\"captain\",source:\"https://github.com/o/r/pull/5#issuecomment-8\",summary:\"choose contract\"}"
   out=$(bearings "$home") || fail 'Bearings could not read stale verdict fixture'
   printf '%s' "$out" | jq -e '
     .contributions.stale_verdicts == 1 and .contributions.counts.captain == 0
-    and .contributions.counts.fleet == 1' >/dev/null \
-    || fail "a verdict on a replaced head must be STALE, not current captain work: $out"
-  pass 'replaced-head verdict is stale and cannot create a captain requirement'
+    and .contributions.counts.fleet == 1 and .contributions.not_recently_checked == 0' >/dev/null \
+    || fail "a stale verdict on an expired observation must remain fleet work: $out"
+  pass 'stale verdicts remain fleet work after observation expiry'
 }
 
 test_unchecked_is_not_silence() {
@@ -119,15 +119,19 @@ forge_home() {
   printf '[]\n' > "$home/forge/threads.json"
   printf '[]\n' > "$home/forge/labels.json"
   printf '[]\n' > "$home/forge/events.json"
+  printf '[]\n' > "$home/forge/fixes.json"
   cat > "$home/fakebin/gh" <<'SH'
 #!/usr/bin/env bash
 set -eu
 case "$*" in
   'pr view '*headRefOid,reviewDecision*)
-    jq -n --arg head "$(cat "$FORGE/head")" '{headRefOid:$head,reviewDecision:"APPROVED"}' ;;
+    # Like gh, return only the requested JSON fields.
+    jq -n --arg head "$(cat "$FORGE/head")" --slurpfile fixes "$FORGE/fixes.json" --arg args "$*" '
+      {headRefOid:$head,reviewDecision:"APPROVED"}
+      + (if $args | test("[ ,]closingIssuesReferences([ ,]|$)") then {closingIssuesReferences:[$fixes[0][] | {url:.}]} else {} end)' ;;
   'pr view '*headRefOid*) cat "$FORGE/head" ;;
   'pr view '*state*) printf 'OPEN\n' ;;
-  'api repos/o/r/pulls/8'|'api repos/o/r/pulls/9'|'api repos/o/r/pulls/10')
+  'api repos/o/r/pulls/8'|'api repos/o/r/pulls/9'|'api repos/o/r/pulls/10'|'api repos/o/r/pulls/4'[0-9]|'api repos/o/r/pulls/5'[0-9]|'api repos/o/r/pulls/6'[01]|'api repos/o/r/pulls/9'[0-2])
     jq -n --arg head "$(cat "$FORGE/head")" --arg state "$(cat "$FORGE/state" 2>/dev/null || printf open)" '
       {state:(if $state == "open" then "open" else "closed" end),user:{login:"author"},head:{sha:$head},draft:false,
        mergeable:(if $state == "open" then true else null end),
@@ -811,6 +815,31 @@ test_watcher_keeps_diagnostics_separate_from_contribution_wakes() {
   pass 'watcher keeps observer diagnostics separate from contribution wakes'
 }
 
+test_expired_child_coverage_is_not_fleet_work() {
+  local home child
+  home=$(new_home expired-child-parent)
+  child=$(new_home expired-child)
+  mkdir -p "$child/bin"
+  printf '# Fixture\n' > "$child/AGENTS.md"
+  printf 'child\n' > "$child/.fm-secondmate-home"
+  record "$child" delivery 8 open mergeable
+  FM_SNAPSHOT_NOW="$NOW" with_home "$child" "$ROOT/bin/fm-fleet-snapshot.sh" --secondmate-home-summary > "$child/state/home-summary.json" \
+    || fail 'could not collect child contribution coverage'
+  printf -- '- child - fixture (home: %s; scope: fixture; projects: sample; added 2026-09-16)\n' "$child" > "$home/data/secondmates.md"
+  bearings "$home" | jq -e '.contributions.counts.maintainer == 1 and .contributions.not_recently_checked == 0' >/dev/null \
+    || fail 'current child coverage was not measured'
+  mutate_record "$child" delivery '.records[0].error="forge observation unavailable: HTTP 502"'
+  FM_SNAPSHOT_NOW="$NOW" with_home "$child" "$ROOT/bin/fm-fleet-snapshot.sh" --secondmate-home-summary > "$child/state/home-summary.json" \
+    || fail 'could not collect the child fleet summary'
+  jq '.contributions.valid_until=0' "$child/state/home-summary.json" > "$child/update.json"
+  mv "$child/update.json" "$child/state/home-summary.json"
+  bearings "$home" | jq -e '.contributions.known == 1 and .contributions.checked == 0
+    and .contributions.not_recently_checked == 0 and .contributions.counts.fleet == 1
+    and .contributions.complete == false and .contributions.proven_clear == false' >/dev/null \
+    || fail 'expired child coverage hid its real fleet signal'
+  pass 'expired child coverage preserves real fleet work'
+}
+
 test_expired_child_unsupported_forge_stays_unmeasured() {
   local home child
   home=$(new_home expired-unsupported-parent)
@@ -966,7 +995,13 @@ clock_bump() {
 }
 case "$fault:$*" in
   # Advance once before the parallel read wave; its readers share this clock.
-  reserve:'api repos/o/r/issues/9') clock_bump 6 ;;
+  # Each core read waits for the other to start, so only a parallel wave completes both.
+  rendezvous:'api repos/o/r/pulls/8')
+    : > "$FORGE/pull-started"
+    until [ -e "$FORGE/issue-started" ]; do sleep 0.1; done ;;
+  rendezvous:'api repos/o/r/issues/9')
+    : > "$FORGE/issue-started"
+    until [ -e "$FORGE/pull-started" ]; do sleep 0.1; done ;;
   slow-wave:'api repos/o/r/pulls/8') sleep 3 ;;
   slow-wave:'api repos/o/r/pulls/8/reviews?'*) sleep 6 ;;
   exhaust:'api repos/o/r/issues/8/comments?'*) clock_bump 100 ;;
@@ -1020,9 +1055,14 @@ if [ "${1:-}" = api ] && [[ "${2:-}" =~ ^repos/o/r/pulls/[0-9]+$ ]]; then
   number=${2##*/}
   printf '%s\n' "$number" >> "$FORGE/order"
   cost=${FORGE_SCHEDULE_COST:-3}
-  if [ "$number" = 8 ] && [ "${FORGE_SCHEDULE_FAULT:-}" = budget ]; then cost=100; fi
-  printf '%s\n' "$(( $(cat "$FORGE/clock") + cost ))" > "$FORGE/clock.next"
-  mv "$FORGE/clock.next" "$FORGE/clock"
+  # A wave observes its URLs in parallel, so the clock bump holds a lock.
+  until mkdir "$FORGE/clock.lock" 2>/dev/null; do sleep 0.01; done
+  printf '%s\n' "$(( $(cat "$FORGE/clock") + cost ))" > "$FORGE/clock.next.$$"
+  mv "$FORGE/clock.next.$$" "$FORGE/clock"
+  rmdir "$FORGE/clock.lock"
+  # A budget fault outlives the poll's read bound in real time, so only this
+  # URL's read is cut short while the rest of its wave completes.
+  if [ "$number" = 8 ] && [ "${FORGE_SCHEDULE_FAULT:-}" = budget ]; then sleep 10; fi
   if [ "$number" = 8 ] && [ "${FORGE_SCHEDULE_FAULT:-}" = error ]; then
     printf 'gh: Not Found (HTTP 404)\n' >&2
     exit 1
@@ -1035,14 +1075,25 @@ SH
   printf '1000\n' > "$home/forge/clock"
 }
 
+# The PR numbers one sweep read, sorted, from the order log past line <seen>.
+sweep_reads() { # order-file seen-lines
+  [ -f "$1" ] || return 0
+  tail -n +"$(( $2 + 1 ))" "$1" | sort -n | paste -sd ' ' -
+}
+
 test_oldest_observations_use_the_whole_rotation() {
-  local home cycle at actual
+  local home cycle at actual seen=0 task number
   home=$(new_home oldest-observations)
   schedule_forge "$home"
   record "$home" second 9 open mergeable
   record "$home" third 10 open mergeable
   record "$home" fourth 11 open mergeable
   record "$home" fifth 12 open mergeable
+  for number in 13 14 15 16 17; do
+    task="later$number"
+    record "$home" "$task" "$number" open mergeable
+    mutate_record "$home" "$task" '.records[0].checked_at="2026-09-15T09:30:00Z"'
+  done
   record "$home" settled 90 merged mergeable
   mutate_record "$home" delivery '.records[0].checked_at="2026-09-15T08:00:00Z"'
   mutate_record "$home" second '.records[0].checked_at="2026-09-15T09:00:00Z"'
@@ -1051,29 +1102,33 @@ test_oldest_observations_use_the_whole_rotation() {
   mutate_record "$home" fifth '.records[0].observation=null | .records[0].checked_at=null'
   printf -- '- [ ] duplicate - Shared https://github.com/o/r/pull/8 (repo: sample) (kind: ship)\n' >> "$home/data/backlog.md"
   printf -- '- [ ] late-terminal - Shared https://github.com/o/r/pull/90 (repo: sample) (kind: ship)\n' >> "$home/data/backlog.md"
+  # Ten live URLs and an eight-wide wave: each sweep takes the eight oldest
+  # scheduling timestamps, ties broken by URL string, so the two newest wait
+  # one sweep and every live URL is read within two sweeps.
   for cycle in 0 1 2; do
     at=$(jq -nr --arg now "$NOW" --argjson cycle "$cycle" '(($now | fromdateiso8601) + $cycle * 300) | todateiso8601')
-    with_home "$home" env FM_CONTRIBUTIONS_NOW="$at" "$ROOT/bin/fm-contributions.sh" poll >/dev/null \
+    with_home "$home" env FORGE_SCHEDULE_COST=1 FM_CONTRIBUTIONS_NOW="$at" "$ROOT/bin/fm-contributions.sh" poll >/dev/null \
       || fail 'oldest-observation poll failed'
     case "$cycle" in
-      0) actual='11 12' ;;
-      1) actual='11 12 8 10' ;;
-      2) actual='11 12 8 10 9 11' ;;
+      0) actual='8 9 10 11 12 13 14 15' ;;
+      1) actual='10 11 12 13 14 15 16 17' ;;
+      2) actual='8 9 10 11 12 13 14 15' ;;
     esac
-    [ "$(paste -sd ' ' "$home/forge/order")" = "$actual" ] \
-      || fail "oldest-observation order at sweep $cycle was $(cat "$home/forge/order"), expected $actual"
+    [ "$(sweep_reads "$home/forge/order" "$seen")" = "$actual" ] \
+      || fail "oldest-observation wave at sweep $cycle was $(sweep_reads "$home/forge/order" "$seen"), expected $actual"
+    seen=$(wc -l < "$home/forge/order")
   done
   jq -e '.records[0].observation.state == "merged" and .records[0].error == null' \
     "$home/data/late-terminal/contributions.json" >/dev/null || fail 'terminal settlement consumed a read slot'
   jq -e --slurpfile owner "$home/data/delivery/contributions.json" '.records[0] | {checked_at,error,observation}
     == ($owner[0].records[0] | {checked_at,error,observation})' \
     "$home/data/duplicate/contributions.json" >/dev/null || fail 'duplicate owner did not receive the shared observation'
-  pass 'five due URLs rotate within ceil(5/2) sweeps, oldest first with URL ties and one attempt per URL'
+  pass 'ten due URLs rotate within ceil(10/8) sweeps, oldest first with URL ties and one attempt per URL'
 }
 
 
 test_scheduler_attempts_preserve_owner_observations() {
-  local home mode cycle at
+  local home mode cycle at seen budget
   for mode in error budget; do
     home=$(new_home "scheduler-$mode")
     schedule_forge "$home"
@@ -1084,14 +1139,20 @@ test_scheduler_attempts_preserve_owner_observations() {
       mutate_record "$home" "$cycle" '.records[0].checked_at="2026-09-15T09:00:00Z"'
     done
     cp "$home/data/delivery/contributions.json" "$home/prior.json"
+    budget=20
+    [ "$mode" != budget ] || budget=4
+    seen=0
     for cycle in 0 1 2; do
       at=$(jq -nr --arg now "$NOW" --argjson cycle "$cycle" '(($now | fromdateiso8601) + $cycle * 300) | todateiso8601')
-      with_home "$home" env FORGE_SCHEDULE_COST=6 FORGE_SCHEDULE_FAULT="$mode" FM_CONTRIBUTIONS_NOW="$at" \
-        "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail "scheduler poll failed ($mode)"
+      with_home "$home" env FORGE_SCHEDULE_COST=0 FORGE_SCHEDULE_FAULT="$mode" FM_CONTRIBUTIONS_BUDGET="$budget" \
+        FM_CONTRIBUTIONS_NOW="$at" "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail "scheduler poll failed ($mode)"
+      # The failing head never takes the other URLs' slots: every sweep's
+      # wave still reads both healthy URLs.
+      [ "$(sweep_reads "$home/forge/order" "$seen")" = '8 9 10' ] \
+        || fail "a failing head monopolized the scheduler ($mode) at sweep $cycle: $(sweep_reads "$home/forge/order" "$seen")"
+      seen=$(wc -l < "$home/forge/order")
     done
-    [ "$(paste -sd ' ' "$home/forge/order")" = '8 10 9' ] \
-      || fail "a failing head monopolized the scheduler ($mode): $(cat "$home/forge/order")"
-    jq -e --arg now "$NOW" '.attempts["https://github.com/o/r/pull/8"] == $now' \
+    jq -e --arg at "$at" '.attempts["https://github.com/o/r/pull/8"] == $at' \
       "$home/state/contributions-poll.json" >/dev/null || fail "scheduler lost its attempt ($mode)"
     jq -e 'all(.records[]; has("attempted_at") | not)' "$home/data/delivery/contributions.json" >/dev/null \
       || fail 'scheduler metadata leaked into an owner record'
@@ -1102,11 +1163,11 @@ test_scheduler_attempts_preserve_owner_observations() {
     NOW="$at" bearings "$home" | jq -e '.contributions.checked == 2 and .contributions.complete == false' >/dev/null \
       || fail 'a scheduling attempt was mistaken for a good observation'
   done
-  pass 'scheduler attempts move failed heads behind the tail without changing observation freshness'
+  pass 'scheduler attempts keep a failed head beside the healthy URLs without changing observation freshness'
 }
 
 test_rejected_sole_owner_never_uses_a_read_slot() {
-  local home task cycle at expected
+  local home task cycle at expected seen=0
   home=$(new_home scheduler-rejected-owner)
   schedule_forge "$home"
   for task in 9 10 11 12 13; do
@@ -1120,17 +1181,13 @@ test_rejected_sole_owner_never_uses_a_read_slot() {
     expected=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="$at" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail 'a rejected sole owner aborted the sweep'
     [ "$expected" = 'contributions: 1 unreadable durable record(s)' ] || fail "unreadable warning changed: $expected"
-    case "$cycle" in
-      0) expected='10 11' ;;
-      1) expected='10 11 12 13' ;;
-      2) expected='10 11 12 13 9 10' ;;
-    esac
-    [ "$(paste -sd ' ' "$home/forge/order")" = "$expected" ] \
-      || fail "a rejected owner consumed a read slot: $(cat "$home/forge/order")"
+    [ "$(sweep_reads "$home/forge/order" "$seen")" = '9 10 11 12 13' ] \
+      || fail "a rejected owner consumed a read slot at sweep $cycle: $(sweep_reads "$home/forge/order" "$seen")"
+    seen=$(wc -l < "$home/forge/order")
   done
   cmp -s "$home/malformed-prior.json" "$home/data/delivery/contributions.json" \
     || fail 'poll overwrote a rejected owner record'
-  pass 'a rejected sole owner is not read and five eligible URLs rotate in three two-read sweeps'
+  pass 'a rejected sole owner is not read and the five eligible URLs share each wave'
 }
 
 test_scheduler_accepts_owner_created_mid_poll() {
@@ -1439,7 +1496,7 @@ test_real_gh_errors_drive_retry_and_summary() {
 }
 
 test_next_url_does_not_inherit_a_forge_diagnostic() {
-  local home out pull_line issue_line why='reviews read exited 1 with Ns of budget left: gh: Internal Server Error (HTTP 500)'
+  local home out why='reviews read exited 1 with Ns of budget left: gh: Internal Server Error (HTTP 500)'
   home=$(new_home next-url-no-stale-diagnostic)
   forge_home "$home"
   wrap_forge "$home"
@@ -1448,7 +1505,8 @@ test_next_url_does_not_inherit_a_forge_diagnostic() {
   # fails on its reviews read before it checks comments.
   printf '{}\n' > "$home/forge/comments.json"
   printf 'fail\n' > "$home/forge/fault"
-  # Seed a newer issue observation so the failing PR is read first.
+  # Seed a newer issue observation so the failing PR leads the wave; both URLs
+  # share one parallel wave and each keeps its own diagnostic.
   mutate_record "$home" delivery '.records[0].checked_at="2026-09-15T08:00:00Z"'
   mkdir -p "$home/data/filed"
   jq -n --arg now "$NOW" '{schema:"fm-contributions.v1",task:"filed",records:[{
@@ -1457,10 +1515,9 @@ test_next_url_does_not_inherit_a_forge_diagnostic() {
     > "$home/data/filed/contributions.json"
   out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T08:05:00Z "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed while a GitHub issue followed a failed PR read'
-  pull_line=$(grep -nF 'api repos/o/r/pulls/8/reviews?' "$home/forge/calls" | head -n 1 | cut -d: -f1)
-  issue_line=$(grep -nFx 'api repos/o/r/issues/9' "$home/forge/calls" | head -n 1 | cut -d: -f1)
-  [ -n "$pull_line" ] && [ -n "$issue_line" ] && [ "$pull_line" -lt "$issue_line" ] \
-    || fail 'the seeded PR read failure did not run before the issue'
+  if ! { grep -qF 'api repos/o/r/pulls/8/reviews?' "$home/forge/calls" && grep -qFx 'api repos/o/r/issues/9' "$home/forge/calls"; }; then
+    fail 'the seeded PR read failure and the issue read did not both run'
+  fi
   printf '%s\n' "$out" | mask_budget | grep -Fxq "contributions: observation unavailable for https://github.com/o/r/pull/8 - $why" \
     || fail 'the seeded PR failure did not wake'
   printf '%s\n' "$out" | grep -Fxq 'contributions: observation unavailable for https://github.com/o/r/issues/9 - comment pages returned an unexpected shape' \
@@ -1505,6 +1562,29 @@ test_shared_url_observed_once() {
     done
   done
   pass 'a URL owned by two tasks is observed once and every owner receives the result'
+}
+
+test_shared_owner_age_only_does_not_hide_measured_state() {
+  local mode home out
+  for mode in open merged; do
+    home=$(new_home "shared-age-$mode")
+    record "$home" delivery 8 "$mode" mergeable
+    printf -- '- [ ] duplicate - Shared https://github.com/o/r/pull/8 (repo: sample) (kind: ship)\n' \
+      >> "$home/data/backlog.md"
+    out=$(bearings "$home") || fail "Bearings could not project a late owner ($mode)"
+    if [ "$mode" = open ]; then
+      printf '%s' "$out" | jq -e '.contributions.known == 1 and .contributions.checked == 1
+        and .contributions.not_recently_checked == 0
+        and .contributions.counts == {captain:0,fleet:0,maintainer:1,nobody:0}' >/dev/null \
+        || fail "an age-only owner hid the measured open state: $out"
+    else
+      printf '%s' "$out" | jq -e '.contributions.known == 1 and .contributions.checked == 1
+        and .contributions.not_recently_checked == 0
+        and .contributions.counts == {captain:0,fleet:0,maintainer:0,nobody:1}' >/dev/null \
+        || fail "an age-only owner hid the measured terminal state: $out"
+    fi
+  done
+  pass 'an age-only shared owner cannot hide measured contribution state'
 }
 
 test_terminal_contribution_settles() {
@@ -1719,29 +1799,126 @@ test_records_beyond_one_read_batch_are_all_read() {
   pass 'records beyond one read batch are all read'
 }
 
-test_reservation_defers_later_url_when_fifteen_seconds_do_not_remain() {
-  local home out
-  home=$(new_home reservation)
+test_one_poll_observes_a_parallel_wave() {
+  local home out task
+  home=$(new_home parallel-wave)
   forge_home "$home"
   wrap_forge "$home"
   printf -- '- [ ] filed - Measured defect https://github.com/o/r/issues/9 (repo: sample) (kind: ship)\n' >> "$home/data/backlog.md"
   mutate_record "$home" delivery '.records[0].checked_at="2026-09-15T08:00:00Z"'
-  /bin/date +%s > "$home/forge/clock"
-  printf 'reserve\n' > "$home/forge/fault"
+  printf 'rendezvous\n' > "$home/forge/fault"
   out=$(with_home "$home" env FM_CONTRIBUTIONS_BUDGET=20 "$ROOT/bin/fm-contributions.sh" poll) \
-    || fail 'reservation poll failed'
-  [ -z "$out" ] || fail "reservation poll printed an unavailable wake: $out"
-  jq -e --arg now "$NOW" '.records[0] | .checked_at == $now and .error == null' \
-    "$home/data/filed/contributions.json" >/dev/null \
-    || fail 'the first issue was not observed before reserving the remaining budget'
-  grep -F 'api repos/o/r/pulls/8' "$home/forge/calls" >/dev/null \
-    && fail 'a later PR began without the fifteen-second observation reservation'
-  jq -e '.records[0].checked_at == "2026-09-15T08:00:00Z"' "$home/data/delivery/contributions.json" >/dev/null \
-    || fail 'a later PR record changed when the poll deferred it for budget'
-  pass 'a later URL waits when fewer than fifteen seconds remain for its observation'
+    || fail 'parallel-wave poll failed'
+  [ -z "$out" ] || fail "parallel-wave poll printed an unavailable wake: $out"
+  for task in delivery filed; do
+    jq -e --arg now "$NOW" '.records[0] | .checked_at == $now and .error == null' \
+      "$home/data/$task/contributions.json" >/dev/null \
+      || fail "$task was not observed in the same poll as the other live URL"
+  done
+  pass 'one poll observes several live URLs concurrently within its budget'
 }
 
-test_three_second_pr_reads_complete_fresh_in_one_cycle() { # 3-second reads: 8 sequential > 20s budget, parallel waves fit
+test_rotation_window_tracks_live_urls() {
+  local home number before after out
+  home=$(new_home rotation-window)
+  for number in 8 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61; do
+    if [ "$number" = 8 ]; then
+      record "$home" delivery "$number" open mergeable
+    else
+      record "$home" "window-$number" "$number" open mergeable
+    fi
+  done
+  before=$(jq -nr --arg now "$NOW" '($now | fromdateiso8601) - 1199 | todateiso8601')
+  mutate_record "$home" delivery ".records[0].checked_at=\"$before\" | .records[0].verdict={head:\"$HEAD_A\",actor:\"maintainer\",source:\"https://github.com/o/r/pull/8#issuecomment-1\",summary:\"old judgment\"}"
+  with_home "$home" "$ROOT/bin/fm-fleet-snapshot.sh" --contribution-input > "$home/input.json" \
+    || fail 'could not collect the rotation-window input'
+  out=$(with_home "$home" env FM_CONTRIBUTIONS_MAX_AGE=900 "$ROOT/bin/fm-contributions.sh" snapshot "$home/input.json" --all) \
+    || fail 'could not project the rotation-window fixture'
+  printf '%s' "$out" | jq -e '.rows[] | select(.task == "delivery") | .checked == true and .verdict.freshness == "unverified"' >/dev/null \
+    || fail 'a row inside the rotation window was not checked or its old verdict became current'
+  after=$(jq -nr --arg now "$NOW" '($now | fromdateiso8601) - 1201 | todateiso8601')
+  mutate_record "$home" delivery ".records[0].checked_at=\"$after\""
+  out=$(with_home "$home" env FM_CONTRIBUTIONS_MAX_AGE=900 "$ROOT/bin/fm-contributions.sh" snapshot "$home/input.json" --all) \
+    || fail 'could not project the expired rotation-window fixture'
+  printf '%s' "$out" | jq -e '.rows[] | select(.task == "delivery") | .checked == false and .actor == "not_recently_checked"' >/dev/null \
+    || fail 'a row outside the rotation window remained checked'
+  pass 'coverage follows the live-set rotation window and preserves verdict age'
+}
+
+test_age_is_not_owed_fleet_work() {
+  local home out
+  home=$(new_home age-not-fleet)
+  record "$home" expired 11 open mergeable
+  mutate_record "$home" expired '.records[0].checked_at="2026-09-15T08:00:00Z"'
+  out=$(bearings "$home") || fail 'Bearings could not read the expired fixture'
+  printf '%s' "$out" | jq -e '.contributions.known == 1 and .contributions.checked == 0
+    and .contributions.not_recently_checked == 1 and .contributions.counts.fleet == 0
+    and .contributions.complete == false and .contributions.proven_clear == false' >/dev/null \
+    || fail "an expired observation was reported as owed fleet work: $out"
+  mutate_record "$home" expired '.records[0].pending=[{token:"comment:1:x",type:"comment"}]'
+  bearings "$home" | jq -e '.contributions.not_recently_checked == 0 and .contributions.counts.fleet == 1' >/dev/null \
+    || fail 'an expired observation hid a pending signal that still needs triage'
+  mutate_record "$home" expired '.records[0].pending=[] | .records[0].error="forge observation unavailable: HTTP 502"'
+  bearings "$home" | jq -e '.contributions.not_recently_checked == 0 and .contributions.counts.fleet == 1' >/dev/null \
+    || fail 'a failed observation was reported as mere age'
+  pass 'observation age is counted apart from owed fleet work; failures and signals stay fleet work'
+}
+
+fixed_issue() { # home task issue-number ready
+  mkdir -p "$1/data/$2"
+  printf -- '- [ ] %s - Filed https://github.com/o/r/issues/%s (repo: sample) (kind: ship)\n' "$2" "$3" >> "$1/data/backlog.md"
+  jq -n --arg task "$2" --arg url "https://github.com/o/r/issues/$3" --arg at "$NOW" --argjson ready "$4" '
+    {schema:"fm-contributions.v1",task:$task,records:[{url:$url,kind:"issue",checked_at:$at,error:null,
+      pending:[],seen:[],verdict:null,observation:{state:"open",head:null,ready:$ready,checks:[],reviews:[],events:[]}}]}' \
+    > "$1/data/$2/contributions.json"
+}
+
+test_fix_pr_carries_ready_issue() {
+  local home out
+  home=$(new_home fix-pr)
+  record "$home" delivery 8 open mergeable
+  fixed_issue "$home" filed 9 true
+  bearings "$home" | jq -e '.contributions.counts == {captain:0,fleet:1,maintainer:1,nobody:0}' >/dev/null \
+    || fail 'a ready issue without a fix PR was not fleet work'
+  mutate_record "$home" delivery '.records[0].observation.fixes=["https://github.com/o/r/issues/9"]'
+  out=$(bearings "$home") || fail 'Bearings could not read the fix-PR fixture'
+  printf '%s' "$out" | jq -e '.contributions.counts == {captain:0,fleet:0,maintainer:1,nobody:1}' >/dev/null \
+    || fail "a ready issue whose owned fix PR exists was counted twice: $out"
+  mutate_record "$home" delivery '.records[0].observation.state="closed"'
+  bearings "$home" | jq -e '.contributions.counts == {captain:0,fleet:1,maintainer:0,nobody:1}' >/dev/null \
+    || fail 'a closed unmerged fix PR still carried its ready issue'
+  pass 'an owned open fix PR carries its ready-for-pr issue, which is not counted again'
+}
+
+test_poll_records_fix_links() {
+  local home token later out
+  home=$(new_home fix-link)
+  forge_home "$home"
+  wrap_forge "$home"
+  printf -- '- [ ] filed - Filed https://github.com/o/r/issues/9 (repo: sample) (kind: ship)\n' >> "$home/data/backlog.md"
+  printf '[{"name":"ready-for-pr"}]\n' > "$home/forge/labels.json"
+  printf '["https://github.com/o/r/issues/9"]\n' > "$home/forge/fixes.json"
+  with_home "$home" "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail 'fix-link poll failed'
+  jq -e '.records[0].observation.fixes == ["https://github.com/o/r/issues/9"]' \
+    "$home/data/delivery/contributions.json" >/dev/null || fail 'the PR observation did not record its closing issue'
+  token=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" pending | jq -er '.[] | select(.type == "ready-for-pr") | .token') \
+    || fail 'the ready issue raised no signal'
+  with_home "$home" "$ROOT/bin/fm-contributions.sh" ack filed https://github.com/o/r/issues/9 "$token" \
+    || fail 'could not acknowledge the ready signal'
+  bearings "$home" | jq -e '.contributions.counts.fleet == 0 and .contributions.counts.nobody == 1' >/dev/null \
+    || fail 'an observed fix link did not carry the ready issue'
+  printf 'fail\n' > "$home/forge/fault"
+  later=$(jq -nr --arg now "$NOW" '($now | fromdateiso8601) + 315 | todateiso8601')
+  with_home "$home" env FM_CONTRIBUTIONS_NOW="$later" "$ROOT/bin/fm-contributions.sh" poll >/dev/null \
+    || fail 'fix-link failure transition poll failed'
+  out=$(NOW="$later" bearings "$home") || fail 'could not inspect a failed fix-link transition'
+  printf '%s' "$out" | jq -e '.contributions.counts.fleet == 2 and .contributions.counts.nobody == 0' >/dev/null \
+    || fail "a failed fix PR observation still carried its stale issue link: $out"
+  pass 'poll records fix links and drops them after a failed PR observation'
+
+}
+
+test_three_second_pr_reads_complete_fresh_in_one_cycle() { # 3-second reads fit within one 20-second parallel poll
   local home out
   home=$(new_home three-second-pr)
   forge_home "$home"
@@ -1754,7 +1931,7 @@ test_three_second_pr_reads_complete_fresh_in_one_cycle() { # 3-second reads: 8 s
   jq -e --arg now "$NOW" '.records[0] | .checked_at == $now and .error == null' \
     "$home/data/delivery/contributions.json" >/dev/null \
     || fail 'a 3-second-read PR observation was not fresh within one cycle'
-  pass 'eight 3-second PR reads complete fresh within one 20-second poll cycle'
+  pass 'a 3-second PR observation completes fresh within one 20-second poll cycle'
 }
 
 test_slow_read_deadline_kill_is_budget_refusal() {
@@ -1776,7 +1953,7 @@ test_slow_read_deadline_kill_is_budget_refusal() {
 }
 
 test_unmeasured_url_does_not_starve_the_tail() {
-  local home out cycle at started elapsed task
+  local home out cycle at started elapsed task fresh_tail
   home=$(new_home unmeasured-tail)
   forge_home "$home"
   wrap_forge "$home"
@@ -1786,7 +1963,11 @@ test_unmeasured_url_does_not_starve_the_tail() {
   cp "$home/data/delivery/contributions.json" "$home/prior.json"
   printf 'slow-wave\n' > "$home/forge/fault"
   for cycle in 0 1 2; do
-    at=$(jq -nr --arg now "$NOW" --argjson cycle "$cycle" '(($now | fromdateiso8601) + ($cycle + 1) * 300) | todateiso8601')
+    if [ "$cycle" -eq 0 ]; then
+      at=$NOW
+    else
+      at=$(jq -nr --arg now "$NOW" --argjson cycle "$cycle" '(($now | fromdateiso8601) + ($cycle + 1) * 300) | todateiso8601')
+    fi
     started=$(/bin/date +%s)
     out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="$at" FM_CONTRIBUTIONS_BUDGET=20 "$ROOT/bin/fm-contributions.sh" poll) \
       || fail 'poll failed after an unmeasured first URL'
@@ -1795,9 +1976,14 @@ test_unmeasured_url_does_not_starve_the_tail() {
     [ "$elapsed" -le 23 ] || fail "poll exceeded its elapsed budget: $elapsed seconds"
     if [ "$cycle" -eq 0 ]; then
       [ "$elapsed" -ge 8 ] || fail 'the slow head did not consume its core and parallel-wave budget'
-      if grep -Eq '^api repos/o/r/pulls/(9|10)$' "$home/forge/calls"; then
-        fail 'a tail PR began without its observation reserve'
-      fi
+      fresh_tail=0
+      for task in second third; do
+        if jq -e --arg at "$at" '.records[0] | .checked_at == $at and .error == null' \
+          "$home/data/$task/contributions.json" >/dev/null; then
+          fresh_tail=1
+        fi
+      done
+      [ "$fresh_tail" -eq 1 ] || fail 'the slow head starved every tail URL in its parallel wave'
     fi
     cmp -s "$home/prior.json" "$home/data/delivery/contributions.json" \
       || fail 'a timed-out observation changed its prior freshness or record'
@@ -2726,7 +2912,7 @@ failures=0
 for test_name in test_oldest_observations_use_the_whole_rotation test_scheduler_attempts_preserve_owner_observations test_rejected_sole_owner_never_uses_a_read_slot test_scheduler_accepts_owner_created_mid_poll test_scheduler_state_refuses_symlinks; do
   ( "$test_name" ) || failures=$((failures + 1))
 done
-for test_name in test_issue_reply_opt_in_baseline test_enrolled_issue_replies test_linked_issue_keeps_maintainer_filter test_forge_settlement_defers_while_the_task_is_busy test_settled_task_gets_no_closed_event_for_its_other_pr test_forge_release_waits_for_an_attended_session test_forge_release_waits_for_the_away_record_lock test_forge_policy_survives_a_follow_up_pr_link test_closed_pr_is_reported_only_to_open_captain_holds test_late_linked_hold_gets_its_own_closed_event_once test_forge_hold_settlement_retry test_forge_hold_settlement_rejects_uncertain_evidence test_forge_settles_only_declared_holds test_forge_hold_policy_guards test_actor_coverage test_stale_verdict test_unchecked_is_not_silence test_newest_check_has_no_verdict test_comment_wake test_signal_key_without_shasum test_review_wake test_inline_wake test_review_bot_inline_wake test_review_bot_watching_is_opt_in test_review_bot_allowlist_is_configurable test_ready_issue_wake test_fresh_issue_requires_maintainer test_missing_lane_remains_missing test_partial_freshness_keeps_measured_rows test_malformed_record_cannot_prove_silence test_issue_timeline_and_exact_ack test_verdict_retains_judged_head test_verdict_actor_values_are_discoverable test_observed_replacement_refreshes_verdict test_unobserved_head_leaves_verdict_unknown test_away_yolo_is_fleet_work test_away_yolo_cross_home_is_fleet_work test_retired_and_unsupported_coverage test_unsupported_forge_is_not_fleet_work test_held_unsupported_forge_is_not_captain_work test_unsupported_poll_is_silent_and_clears_legacy_errors test_legacy_cleanup_preserves_supported_failure test_shared_contribution_signal_wakes_once test_watcher_keeps_diagnostics_separate_from_contribution_wakes test_expired_child_unsupported_forge_stays_unmeasured test_watcher_surfaces_new_contribution_once test_home_summary_coverage test_unreadable_pending_is_not_empty test_record_task_identity_matches_dirname_basename test_read_only_views_create_no_state test_budget_refusal_between_calls test_budget_bounded_call_timeout test_genuine_failure_near_deadline_is_unavailable test_http_500_once_retries_without_waking test_http_500_twice_records_the_failed_read test_http_404_is_not_retried test_real_gh_errors_drive_retry_and_summary test_next_url_does_not_inherit_a_forge_diagnostic test_shared_url_observed_once test_terminal_contribution_settles test_late_owner_inherits_terminal_observation test_interrupted_multi_owner_poll_settles_every_owner test_done_task_open_pr_still_observed test_many_settled_records_keep_the_poll_inside_the_check_bound test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_bound test_record_without_trailing_newline_does_not_join_its_neighbour test_records_beyond_one_read_batch_are_all_read test_reservation_defers_later_url_when_fifteen_seconds_do_not_remain test_three_second_pr_reads_complete_fresh_in_one_cycle test_slow_read_deadline_kill_is_budget_refusal test_unmeasured_url_does_not_starve_the_tail test_budget_is_cut_down_to_the_watcher_check_bound test_arm_plumbs_a_configured_budget_into_the_check_shim test_unavailable_forge_records_error_and_wakes_once_per_episode test_late_owner_keeps_failure_episode_suppressed test_retire_ends_observation_of_a_gone_contribution test_late_owner_of_a_retired_final_contribution_is_not_retired test_retire_is_idempotent_and_refuses_unknown_pairs test_unanswered_thread_is_raised_again_under_hold test_resolved_thread_is_answered test_reply_rules test_reply_age_is_configurable_and_validated test_closed_pull_request_drops_its_threads test_unanswered_reraise_is_off_unless_configured test_arm_plumbs_the_reply_age_into_the_check_shim test_many_reviews_stay_readable; do
+for test_name in test_issue_reply_opt_in_baseline test_enrolled_issue_replies test_linked_issue_keeps_maintainer_filter test_forge_settlement_defers_while_the_task_is_busy test_settled_task_gets_no_closed_event_for_its_other_pr test_forge_release_waits_for_an_attended_session test_forge_release_waits_for_the_away_record_lock test_forge_policy_survives_a_follow_up_pr_link test_closed_pr_is_reported_only_to_open_captain_holds test_late_linked_hold_gets_its_own_closed_event_once test_forge_hold_settlement_retry test_forge_hold_settlement_rejects_uncertain_evidence test_forge_settles_only_declared_holds test_forge_hold_policy_guards test_actor_coverage test_stale_verdict test_unchecked_is_not_silence test_newest_check_has_no_verdict test_comment_wake test_signal_key_without_shasum test_review_wake test_inline_wake test_review_bot_inline_wake test_review_bot_watching_is_opt_in test_review_bot_allowlist_is_configurable test_ready_issue_wake test_fresh_issue_requires_maintainer test_missing_lane_remains_missing test_partial_freshness_keeps_measured_rows test_malformed_record_cannot_prove_silence test_issue_timeline_and_exact_ack test_verdict_retains_judged_head test_verdict_actor_values_are_discoverable test_observed_replacement_refreshes_verdict test_unobserved_head_leaves_verdict_unknown test_away_yolo_is_fleet_work test_away_yolo_cross_home_is_fleet_work test_retired_and_unsupported_coverage test_unsupported_forge_is_not_fleet_work test_held_unsupported_forge_is_not_captain_work test_unsupported_poll_is_silent_and_clears_legacy_errors test_legacy_cleanup_preserves_supported_failure test_shared_contribution_signal_wakes_once test_watcher_keeps_diagnostics_separate_from_contribution_wakes test_expired_child_unsupported_forge_stays_unmeasured test_expired_child_coverage_is_not_fleet_work test_watcher_surfaces_new_contribution_once test_home_summary_coverage test_unreadable_pending_is_not_empty test_record_task_identity_matches_dirname_basename test_read_only_views_create_no_state test_budget_refusal_between_calls test_budget_bounded_call_timeout test_genuine_failure_near_deadline_is_unavailable test_http_500_once_retries_without_waking test_http_500_twice_records_the_failed_read test_http_404_is_not_retried test_real_gh_errors_drive_retry_and_summary test_next_url_does_not_inherit_a_forge_diagnostic test_shared_url_observed_once test_shared_owner_age_only_does_not_hide_measured_state test_terminal_contribution_settles test_late_owner_inherits_terminal_observation test_interrupted_multi_owner_poll_settles_every_owner test_done_task_open_pr_still_observed test_many_settled_records_keep_the_poll_inside_the_check_bound test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_bound test_record_without_trailing_newline_does_not_join_its_neighbour test_records_beyond_one_read_batch_are_all_read test_one_poll_observes_a_parallel_wave test_rotation_window_tracks_live_urls test_age_is_not_owed_fleet_work test_fix_pr_carries_ready_issue test_poll_records_fix_links test_three_second_pr_reads_complete_fresh_in_one_cycle test_slow_read_deadline_kill_is_budget_refusal test_unmeasured_url_does_not_starve_the_tail test_budget_is_cut_down_to_the_watcher_check_bound test_fifo_read_budget_keeps_prior_record test_held_observation_lock_skips_quietly_and_wakes_when_persistent test_arm_plumbs_a_configured_budget_into_the_check_shim test_unavailable_forge_records_error_and_wakes_once_per_episode test_late_owner_keeps_failure_episode_suppressed test_retire_ends_observation_of_a_gone_contribution test_late_owner_of_a_retired_final_contribution_is_not_retired test_retire_is_idempotent_and_refuses_unknown_pairs test_unanswered_thread_is_raised_again_under_hold test_resolved_thread_is_answered test_reply_rules test_reply_age_is_configurable_and_validated test_closed_pull_request_drops_its_threads test_unanswered_reraise_is_off_unless_configured test_arm_plumbs_the_reply_age_into_the_check_shim test_many_reviews_stay_readable; do
   ( "$test_name" ) || failures=$((failures + 1))
 done
 [ "$failures" -eq 0 ] || fail "$failures contribution regressions"

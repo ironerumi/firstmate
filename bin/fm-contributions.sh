@@ -43,6 +43,9 @@
 # Reviews keep only id, state, submitted_at, commit_id and user.login, so a
 # long review history cannot push a task's file past the 1 MiB cap above which
 # a read refuses it as an unreadable record.
+# A PR observation's fixes lists the issue URLs the forge links as closed by
+# that PR. A ready-for-pr issue named by an owned open or merged PR's fixes
+# needs nobody: that PR's own row carries the work.
 # A verdict records the EXACT judged head, source URL, actor and summary. The
 # actor is exactly one of captain, fleet, maintainer or nobody; any other value
 # is refused. A comment's arrival time never supplies its judged head. Record a
@@ -81,9 +84,10 @@
 # repository. A pull observation has three
 # dependent waves: core, six independent reads (seven when FM_CONTRIBUTIONS_REPLY_AGE
 # is set), then the closing head read;
-# an issue has two waves. Before starting a URL, poll reserves the smaller of
-# the effective budget and 15 seconds for those waves. For forge reads, poll
-# starts with the oldest scheduling timestamp and breaks ties by URL.
+# an issue has two waves; a PR observation needs at most 15 seconds and an
+# issue at most 10 seconds. For forge reads, poll orders live URLs by the
+# oldest scheduling timestamp, breaks ties by URL, and observes the first
+# eight as one parallel wave.
 # Each URL's timestamp is the later of its most recent attempt and the newest
 # checked_at of an error-free observation among eligible owners. If both are
 # missing, poll uses the Unix epoch. Poll warns about owners whose saved files
@@ -94,17 +98,24 @@
 # ISO UTC timestamps. A missing file means no prior attempts.
 # For every attempted URL, poll atomically records the sweep's UTC timestamp
 # under the poll lock, including after a forge error or budget refusal. URLs
-# deferred before an attempt keep their prior timestamps.
+# outside the wave keep their prior timestamps.
 # Poll refuses unsafe or invalid scheduler state before contacting the forge.
+# Coverage freshness is the greater of FM_CONTRIBUTIONS_MAX_AGE and
+# (ceil(open/8) + 1) * 300 seconds, where open is the number of non-final
+# supported URLs. Terminal URLs settle separately before the forge budget
+# starts and consume no wave slots.
 # A deliberately smaller configured budget remains bounded and may be
 # unmeasured, rather than being mislabeled unavailable. Each distinct supported
 # URL is attempted at most once per poll and its observation applied to every
 # eligible owner. If budget alone cuts an attempt short, poll leaves the
-# owner records untouched and moves to the next URL if the full reserve remains.
+# owner records untouched.
 # Only a genuine forge failure, structural refusal or head change records an
 # error.
 # API failure leaves error evidence; an expired or absent observation is not
-# silence. The error and its unavailable line name the first failing step: a
+# silence. Projection counts a row with no error and no pending signal whose
+# observation expired or never happened as not_recently_checked rather than
+# owed fleet work, and it never counts as checked.
+# The error and its unavailable line name the first failing step: a
 # read's label, exit status, budget seconds left and first line of its error
 # output (control characters dropped, at most 160 characters), or the
 # structural check that refused the observation. A later good read clears the
@@ -215,6 +226,7 @@ EPOCH=$(jq -nr --arg now "$NOW" '$now | fromdateiso8601') || fail 'invalid obser
 MAX_AGE=${FM_CONTRIBUTIONS_MAX_AGE:-900}
 REPLY_AGE=${FM_CONTRIBUTIONS_REPLY_AGE:-}
 BUDGET=${FM_CONTRIBUTIONS_BUDGET:-20}
+OBSERVATION_WIDTH=8
 case "$MAX_AGE" in ''|*[!0-9]*) fail 'invalid freshness bound' ;; esac
 TRACK_THREADS=false
 if [ -n "$REPLY_AGE" ]; then
@@ -311,9 +323,10 @@ project() {
     --argjson now "$EPOCH" --argjson max_age "$MAX_AGE" --argjson errors "$ERRORS" \
     --arg all "${2:-}" '
     projected($input[0];$saved[0];$now;$max_age) as $rows
-    | summary($rows;($errors + (if $input[0].backlog.present == true then 0 else 1 end)))
+    | summary($rows;($errors + (if $input[0].backlog.present == true then 0 else 1 end));$max_age)
     # Final rows never expire; a home holding only final rows is valid from now.
-    | .valid_until = (if ($rows | length) > 0 and all($rows[]; .final) then $now else .valid_until end) + $max_age
+    | .valid_until = (if ($rows | length) > 0 and all($rows[]; .final) then $now else .valid_until end) + .coverage_age
+    | del(.coverage_age)
     | .captain_omitted = ([0, (.captain | length) - 20] | max)
     | .captain |= .[:20]
     | . + (if $all == "--all" then {rows:$rows} else {} end)'
@@ -515,7 +528,7 @@ observe() { # canonical GitHub URL -> normalized JSON
       || unobserved 'comment pages returned an unexpected shape' || return 1
     jq -e 'type == "array" and all(.[]; (.data.repository.pullRequest.reviewThreads.nodes | type) == "array")' "$TMP/threads.json" >/dev/null \
       || unobserved 'review thread pages returned an unexpected shape' || return 1
-    FORGE_ERR="$TMP/head.err" forge pr view "$url" --json headRefOid,reviewDecision > "$TMP/after.json" || return 1
+    FORGE_ERR="$TMP/head.err" forge pr view "$url" --json headRefOid,reviewDecision,closingIssuesReferences > "$TMP/after.json" || return 1
     after=$(jq -er '.headRefOid | select(test("^[a-fA-F0-9]{40}$"))' "$TMP/after.json") \
       || unobserved 'head read named no head commit' || return 1
     [ "$head" = "$after" ] || unobserved 'head changed during observation' || return 1
@@ -537,6 +550,7 @@ observe() { # canonical GitHub URL -> normalized JSON
           draft:$c.draft,mergeable:(if $c.mergeable == true then "mergeable" elif $c.mergeable == false then "conflicting" else "unknown" end),
           can_merge:($repo[0].permissions.push // false),
           review_decision:($after[0].reviewDecision // ""),
+          fixes:[($after[0].closingIssuesReferences // [])[] | .url | select(type == "string")],
           reviews:($reviews | map({id,state,submitted_at,commit_id,user:{login:.user.login}})),
           checks:([ $checks[0][] | .check_runs[] | {name,id,status,conclusion,started_at} ]
             + [ $statuses[0][] | .[] | {name:.context,id,started_at:.created_at,
@@ -728,7 +742,7 @@ record_attempt() { # supported URL; scheduling evidence only
 }
 
 poll() {
-  local task url old error observed why exhausted index bucket dir poll_cap lock_wait unreported=$'\n'
+  local task url old error observed why exhausted index dir poll_cap lock_wait unreported=$'\n'
   local -a row
   poll_cap=$(( $(date +%s) + BUDGET_CAP ))
   lock_wait=$((BUDGET_CAP - BUDGET))
@@ -789,18 +803,35 @@ poll() {
       *) (IFS=$'\t'; printf '%s\n' "${row[*]:1}") >> "$TMP/live.tsv" ;;
     esac
   done < "$TMP/known.tsv"
-  mv "$TMP/live.tsv" "$TMP/known.tsv"
+  # The least recently checked live URLs form this poll's one parallel wave.
+  head -n "$OBSERVATION_WIDTH" "$TMP/live.tsv" > "$TMP/known.tsv"
   DEADLINE=$(( $(date +%s) + BUDGET ))
-  OBSERVATION_RESERVE=$((BUDGET < 15 ? BUDGET : 15))
+  [ "$DEADLINE" -le "$poll_cap" ] || DEADLINE=$poll_cap
+  index=0
   while IFS=$'\t' read -r -a row; do
-    [ $((DEADLINE - $(date +%s))) -ge "$OBSERVATION_RESERVE" ] || break
+    index=$((index + 1))
+    dir=$TMP/url.$index
+    mkdir "$dir"
+    # Each URL observes in its own scratch directory; the parent applies results in wave order.
+    {
+      observed=0
+      TMP=$dir observe "${row[0]}" || observed=$?
+      printf '%s %s\n' "$observed" "$BUDGET_EXHAUSTED" > "$dir/result"
+    } &
+  done < "$TMP/known.tsv"
+  wait
+  index=0
+  while IFS=$'\t' read -r -a row; do
+    index=$((index + 1))
     url=${row[0]}
-    observed=0
-    observe "$url" || observed=$?
+    dir=$TMP/url.$index
     record_attempt "$url"
-    [ "$BUDGET_EXHAUSTED" -eq 0 ] || continue
+    # A missing result is an interrupted observation: leave its records untouched.
+    [ -f "$dir/result" ] || continue
+    read -r observed exhausted < "$dir/result" 2>/dev/null || continue
+    [ "$exhausted" -eq 0 ] || continue
     why='no failing step recorded'
-    [ ! -s "$TMP/why" ] || IFS= read -r why < "$TMP/why"
+    [ ! -s "$dir/why" ] || IFS= read -r why < "$dir/why"
     # Wake once per failure episode: only when no owner has a prior error.
     if [ "$observed" -ne 0 ] && jq -ne --slurpfile saved "$TMP/saved.json" --arg url "$url" --args \
       'all($ARGS.positional[] as $task | [$saved[0][] | select(.task == $task) | .records[] | select(.url == $url)] | first;
@@ -815,7 +846,7 @@ poll() {
         // ($url | unobserved_record)' > "$old"
       if [ "$observed" -eq 0 ]; then
         jq_lib -n --arg now "$NOW" --argjson epoch "$EPOCH" --argjson reply_age "$REPLY_AGE" --argjson track "$TRACK_THREADS" \
-          --slurpfile old "$old" --slurpfile observation "$TMP/observation.json" '
+          --slurpfile old "$old" --slurpfile observation "$dir/observation.json" '
           $old[0] as $old | $observation[0] as $o
           | ($o.events + (if $o.ready == true and $old.observation.ready != true and (any($o.events[]; .type == "ready-for-pr") | not) then
               [{token:("ready-for-pr:" + $now),type:"ready-for-pr",source:$old.url,head:null,body:"filed issue reached ready-for-pr"}]
