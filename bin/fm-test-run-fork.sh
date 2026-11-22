@@ -19,6 +19,7 @@ fm_fork_family_for_basename() {  # <basename>
     fm-worker-slot-safety.test.sh) printf '%s\n' backend-dispatch ;;
     fm-worker-pool-safety.test.sh) printf '%s\n' backend-dispatch ;;
     fm-doorbell-recovery.test.sh) printf '%s\n' watcher-wake-lock ;;
+    fm-spawn-claude-attribution.test.sh) printf '%s\n' backend-dispatch ;;
     *)
       return 1
       ;;
@@ -39,5 +40,6 @@ tests/fm-worker-slot-safety.test.sh 10453
 tests/fm-worker-pool-safety.test.sh 28070
 tests/fm-worker-role-inert.test.sh 6100
 tests/fm-doorbell-recovery.test.sh 15200
+tests/fm-spawn-claude-attribution.test.sh 25800
 HINTS
 }
