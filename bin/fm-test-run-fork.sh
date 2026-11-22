@@ -18,6 +18,7 @@ fm_fork_family_for_basename() {  # <basename>
     fm-fork-ci-workflow.test.sh) printf '%s\n' pure-contract-unit ;;
     fm-worker-slot-safety.test.sh) printf '%s\n' backend-dispatch ;;
     fm-worker-pool-safety.test.sh) printf '%s\n' backend-dispatch ;;
+    fm-doorbell-recovery.test.sh) printf '%s\n' watcher-wake-lock ;;
     *)
       return 1
       ;;
@@ -37,5 +38,6 @@ tests/fm-fork-ci-workflow.test.sh 2100
 tests/fm-worker-slot-safety.test.sh 10453
 tests/fm-worker-pool-safety.test.sh 28070
 tests/fm-worker-role-inert.test.sh 6100
+tests/fm-doorbell-recovery.test.sh 15200
 HINTS
 }
