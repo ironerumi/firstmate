@@ -1337,11 +1337,181 @@ test_land_waits_for_an_action_under_way() {
   pass "a merge-time cleanup waits for a relaunch of the same lane that is under way"
 }
 
+# A GitHub head whose checks are the given contexts and whose PR carries the
+# given labels; contexts are CheckRun nodes written as name:status:conclusion.
+label_fixture() {  # <file> <rollup-state> <labels-json> <name:status:conclusion>...
+  local file=$1 rollup=$2 labels=$3 spec ctx='[]'
+  shift 3
+  for spec in "$@"; do
+    ctx=$(printf '%s' "$ctx" | jq -c --arg n "${spec%%:*}" --arg st "$(printf '%s' "$spec" | cut -d: -f2)" \
+      --arg c "${spec##*:}" --arg at "$OLD_ISO" \
+      '. + [{__typename: "CheckRun", name: $n, completedAt: $at, status: $st, conclusion: (if $c == "" then null else $c end)}]')
+  done
+  jq --arg st "$rollup" --argjson ctx "$ctx" --argjson labels "$labels" '
+    .data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup = {state: $st, contexts: {totalCount: ($ctx | length), nodes: $ctx}}
+    | .data.repository.pullRequest.labels = {totalCount: ($labels | length), nodes: ($labels | map({name: .}))}' \
+    "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+}
+
+GREEN_CHECKS=("Lint 1:COMPLETED:SUCCESS" "Not run for label - Behavior:COMPLETED:SKIPPED")
+LABEL_WAIT="label-wait: Full suite (waiting for the full-ci label)"
+
+test_github_gate_accepts_only_a_maintainer_label_wait() {
+  local w out rc
+  w=$(make_world gh-label-gate "$GH_URL")
+  printf '# maintainer-gated suites\ngithub.com/Example/repo full-ci Full suite\n' > "$w/config/label-gated-checks"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  rm -f "$w/gh.count"; rc=0; out=$(run_park "$w" gate lane 2>&1) || rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "clean head=$(cat "$w/head")"$'\n'"$LABEL_WAIT" ] \
+    || fail "label-only: gate $rc: $out"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" PENDING '[]' "${GREEN_CHECKS[@]}" "Full suite:IN_PROGRESS:"
+  expect_clean_label_wait "$w" label-pending
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "Lint 1:COMPLETED:FAILURE" "Full suite:COMPLETED:FAILURE"
+  expect_unclean "$w" red-other-check "CI is failure"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" PENDING '[]' "Lint 1:IN_PROGRESS:" "Full suite:COMPLETED:FAILURE"
+  expect_unclean "$w" pending-other-check "CI is pending"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '["full-ci"]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_unclean "$w" label-present "CI is failure"
+  gh_fixture "$w/gh.1.json" draft=true; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_unclean "$w" label-wait-draft "the PR is a draft"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  jq '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.totalCount = 101' "$w/gh.1.json" > "$w/t.json" && mv "$w/t.json" "$w/gh.1.json"
+  expect_unclean "$w" checks-unread "CI is failure"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  jq '.data.repository.pullRequest.labels.totalCount = 101' "$w/gh.1.json" > "$w/t.json" && mv "$w/t.json" "$w/gh.1.json"
+  expect_unclean "$w" labels-unread "CI is failure"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  printf 'github.com/example/other full-ci Full suite\nmalformed-line\n' > "$w/config/label-gated-checks"
+  expect_unclean "$w" other-repo-entry "CI is failure"
+  rm -f "$w/config/label-gated-checks"
+  expect_unclean "$w" no-config "CI is failure"
+  pass "github gate is clean while only a declared check waits on its absent maintainer label, and refuses a red or pending other check, a present label, a draft, unread checks or labels, and an undeclared check"
+}
+
+expect_clean_label_wait() {  # <world> <label>
+  local out rc=0
+  rm -f "$1/gh.count"
+  out=$(run_park "$1" gate lane 2>&1) || rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "clean head=$(cat "$1/head")"$'\n'"$LABEL_WAIT" ] || fail "$2: gate $rc: $out"
+}
+
+# A lane whose worker reported done while its no-mistakes run is held at the ci
+# gate, with a PR whose only open check waits on the full-ci label.
+make_ci_held_world() {  # <name>
+  local w
+  w=$(make_world "$1" "$GH_URL")
+  printf 'github.com/example/repo full-ci Full suite\n' > "$w/config/label-gated-checks"
+  printf 'state: parked · source: run-step · parked at ci: 1 finding(s) · run: 01RUN\n' > "$w/crew-state"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  printf '%s\n' "$w"
+}
+
+expect_park_refused() {  # <world> <label> <reason-substring>
+  local out rc=0
+  rm -f "$1/gh.count"
+  out=$(run_park "$1" park lane 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "$2: park succeeded: $out"
+  case "$out" in *"$3"*) ;; *) fail "$2: refusal does not name '$3': $out" ;; esac
+  [ ! -e "$1/control.log" ] || fail "$2: the agent was stopped: $(cat "$1/control.log")"
+  [ ! -e "$1/state/lane.review-park" ] || fail "$2: a park record was left behind"
+}
+
+test_ci_held_ready_report_parks_only_on_a_label_wait() {
+  local w out rc head wt base
+  w=$(make_ci_held_world held-label)
+  head=$(cat "$w/head")
+  out=$(run_park "$w" park lane 2>&1) || fail "held-label: park refused: $out"
+  [ "$out" = "parked lane: PR $GH_URL clean at ${head:0:12}; agent stopped" ] || fail "held-label: output $out"
+  [ "$(cat "$w/control.log")" = "lane exit" ] || fail "held-label: expected one stop, got $(cat "$w/control.log")"
+  tail -1 "$w/state/lane.status" | grep -qF "clean at ${head:0:12} (Full suite (waiting for the full-ci label)); agent stopped" \
+    || fail "held-label: declared wait does not name the label: $(tail -1 "$w/state/lane.status")"
+
+  # The pipeline pushed a fix commit the copy has fetched but not checked out.
+  w=$(make_ci_held_world held-behind)
+  wt=$(fm_meta_get_test "$w" worktree)
+  base=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" commit -q --allow-empty -m 'pipeline fix'
+  git -C "$wt" rev-parse HEAD > "$w/head"
+  git -C "$wt" reset -q --hard "$base"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  out=$(run_park "$w" park lane 2>&1) || fail "held-behind: park refused: $out"
+  grep -qx "head=$(cat "$w/head")" "$w/state/lane.review-park" || fail "held-behind: record lacks the PR head"
+  # Without a ci-held run the same trailing copy still refuses.
+  w=$(make_world done-behind "$GH_URL")
+  wt=$(fm_meta_get_test "$w" worktree)
+  base=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" commit -q --allow-empty -m 'pushed later'
+  git -C "$wt" rev-parse HEAD > "$w/head"
+  git -C "$wt" reset -q --hard "$base"
+  gh_fixture "$w/gh.1.json"
+  expect_park_refused "$w" done-behind "the local copy is at ${base:0:12}"
+
+  # A copy holding a commit the PR head lacks is a head mismatch.
+  w=$(make_ci_held_world held-diverged)
+  wt=$(fm_meta_get_test "$w" worktree)
+  git -C "$wt" commit -q --allow-empty -m 'local only'
+  expect_park_refused "$w" held-diverged "the local copy is at"
+  # A PR head the copy cannot resolve is unverified.
+  w=$(make_ci_held_world held-unknown-head)
+  gh_fixture "$w/gh.1.json" head=0000000000000000000000000000000000000003
+  label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_park_refused "$w" held-unknown-head "the local copy is at"
+
+  w=$(make_ci_held_world held-red)
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "Lint 1:COMPLETED:FAILURE" "Full suite:COMPLETED:FAILURE"
+  expect_park_refused "$w" held-red "CI is failure"
+  w=$(make_ci_held_world held-draft)
+  gh_fixture "$w/gh.1.json" draft=true; label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_park_refused "$w" held-draft "the PR is a draft"
+  w=$(make_ci_held_world held-no-label-wait)
+  gh_fixture "$w/gh.1.json"
+  expect_park_refused "$w" held-no-label-wait "no check waits on a maintainer label"
+  w=$(make_ci_held_world held-human)
+  printf 'state: parked · source: run-step · parked at ci: 1 finding(s) · ask-user: authority decision · run: 01RUN\n' > "$w/crew-state"
+  expect_park_refused "$w" held-human "has not finished at a ready report"
+  w=$(make_ci_held_world held-review-gate)
+  printf 'state: parked · source: run-step · parked at review: 1 finding(s) · run: 01RUN\n' > "$w/crew-state"
+  expect_park_refused "$w" held-review-gate "has not finished at a ready report"
+  w=$(make_ci_held_world held-no-done)
+  printf 'working [at=2]: still validating\n' >> "$w/state/lane.status"
+  expect_park_refused "$w" held-no-done "has not finished at a ready report"
+  w=$(make_ci_held_world held-open-decision)
+  printf 'needs-decision [at=2] [key=nm-01RUN-ci]: ask-user findings=ci-1 file=/x\n' >> "$w/state/lane.status"
+  expect_park_refused "$w" held-open-decision "has not finished at a ready report"
+  pass "a done report at a ci-held run parks only on a label wait, also from a copy trailing the pipeline's push, and a red other check, a draft, a diverged or unresolvable head, a green PR, a human decision, another gate, a missing done report, and an open decision each refuse"
+}
+
+test_label_parked_lane_relaunches_on_review_activity_only() {
+  local w out later
+  later=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+  # A tick while only the label is awaited starts nothing. A relaunch it did
+  # start would surface in the report the comment's relaunch is awaited on, as
+  # a failing-checks trigger or a second outcome, so the wait is event-bound.
+  w=$(make_ci_held_world label-comment); park_world "$w"
+  out=$(run_park "$w" tick 2>&1)
+  [ -z "$out" ] || fail "label-quiet: tick printed $out"
+  gh_fixture "$w/gh.1.json" comments="[{\"author\":{\"login\":\"carol\",\"__typename\":\"User\"},\"createdAt\":\"$later\",\"updatedAt\":\"$later\"}]"
+  label_fixture "$w/gh.1.json" FAILURE '[]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_relaunch "$w" label-comment "new comments from carol"
+  ! grep -qF "checks are failing" "$w/control.log" || fail "label-quiet: the label wait was a relaunch trigger: $(cat "$w/control.log")"
+  [ "$(grep -c '^lane relaunch ' "$w/control.log")" = 1 ] || fail "label-quiet: more than one relaunch: $(cat "$w/control.log")"
+
+  w=$(make_ci_held_world label-added-red); park_world "$w"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '["full-ci"]' "${GREEN_CHECKS[@]}" "Full suite:COMPLETED:FAILURE"
+  expect_relaunch "$w" label-added-red "checks are failing"
+
+  w=$(make_ci_held_world label-other-red); park_world "$w"
+  gh_fixture "$w/gh.1.json"; label_fixture "$w/gh.1.json" FAILURE '[]' "Lint 1:COMPLETED:FAILURE" "Full suite:COMPLETED:FAILURE"
+  expect_relaunch "$w" label-other-red "checks are failing"
+  pass "a lane parked on a label wait stays parked while only the label is awaited, and relaunches on a new comment, a red suite once the label is on, or another failing check"
+}
+
 fm_test_run \
   test_github_gate_clean_and_each_unclean_condition \
   test_github_gate_uses_merge_guard_check_supersession \
   test_github_gate_refuses_until_every_required_check_reports \
   test_github_gate_waits_for_review_bots_or_quiet_window \
+  test_github_gate_accepts_only_a_maintainer_label_wait \
   test_gitlab_gate_clean_and_unclean_conditions \
   test_park_stops_agent_records_lane_and_leases_slot \
   test_park_refuses_unsupported_backend_before_side_effects \
@@ -1357,10 +1527,12 @@ fm_test_run \
   test_park_refuses_a_job_wait_behind_supervisor_lines \
   test_job_wait_tag_positions \
   test_park_still_parks_a_done_pr_lane_and_a_paused_review_wait \
+  test_ci_held_ready_report_parks_only_on_a_label_wait \
   test_repark_reuses_its_own_lease_and_refuses_a_foreign_one \
   test_each_relaunch_trigger_relaunches_a_fresh_worker \
   test_edited_comment_beyond_first_hundred_triggers_relaunch \
   test_behind_base_does_not_relaunch \
+  test_label_parked_lane_relaunches_on_review_activity_only \
   test_slow_relaunch_is_never_cut_short_by_the_tick \
   test_tick_resumes_where_the_last_one_ran_out_of_time \
   test_quiet_parked_lane_and_approval_do_not_relaunch \
