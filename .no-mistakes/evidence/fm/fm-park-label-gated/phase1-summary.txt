@@ -1,0 +1,5 @@
+Phase 1 targeted selection: tests/fm-park.test.sh (the only changed test and the existing suite for changed bin/fm-park.sh).
+Command: bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-park.test.sh
+Result: exit 0; 37 assertions passed; duration 175 seconds. No failed or time-bound suites.
+Coverage: declared absent maintainer label with failed/pending check; other red/pending checks, present label, draft, incomplete reads, undeclared checks; ci-held done report including ancestor local head; divergent/unknown head, human/open decisions and non-ci gates refuse; quiet label wait does not relaunch, new review comment and genuine failure do.
+These are deterministic fixture tests. gh/glab, tmux, crew-state, lifecycle control and Treehouse are stubbed. No real worker stop or relaunch or actual no-mistakes ci-held run was proven. The phase 1 transcript is retained in phase1.log.
