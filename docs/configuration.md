@@ -827,9 +827,10 @@ The flag is a home-local preference and is not inherited by secondmate homes.
 
 The optional local, gitignored `config/park-on-review` presence flag opts this home into stopping the idle agent of a ship lane whose PR or merge request only awaits human review.
 `config/auto-land` opts into merge-time cleanup of unparked ship lanes.
-The optional local, gitignored `config/label-gated-checks` declares GitHub checks that fail or stay pending until a maintainer adds a label, such as an upstream `full-ci` suite, so a PR whose only open check is such a wait still parks and a lane whose worker reported done at a no-mistakes run held at its ci gate parks too.
-Either flag also lets `bin/fm-teardown.sh` accept a merged GitLab merge request, including a squash or merge-train merge, as landed work when the merge request's head contains the lane's work; with neither flag, teardown does not read GitLab merge requests.
-Both flags are home-local and not inherited by secondmate homes.
+Either presence flag also lets `bin/fm-teardown.sh` accept a merged GitLab merge request, including a squash or merge-train merge, as landed work when the merge request's head contains the lane's work; with neither flag, teardown does not read GitLab merge requests.
+Both presence flags are home-local and not inherited by secondmate homes.
+The optional local, gitignored `config/label-gated-checks` declares GitHub maintainer-label waits, such as an upstream `full-ci` suite; its format and parking exceptions, including done workers held at a no-mistakes CI gate, are specified in the contract below.
+This declaration does not enable automatic parking without `config/park-on-review`.
 The full behavior contract and command details are owned by [`bin/fm-park.sh`](../bin/fm-park.sh); the watcher calls its `tick` command on each check sweep.
 
 ## PR registration scan (config/pr-register-scan)

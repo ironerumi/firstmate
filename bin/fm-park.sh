@@ -17,7 +17,9 @@
 # all pages of its discussions), never a cached verdict. It prints "clean head=<sha>" and
 # exits 0, or prints one "unclean: <reason>" line per failing condition and
 # exits 3; an unreadable forge, an unsupported provider, or a missing pr= exits 1
-# and is never clean. Clean means ready to merge except for a human approval:
+# and is never clean. Clean means ready to merge except for human approval or
+# the explicitly declared maintainer-label waits below; it is a parking verdict,
+# not permission to merge or a no-mistakes CI-readiness verdict:
 #   - open and not a draft;
 #   - no conflict, not behind its base, mergeability computed (GitHub mergeable
 #     MERGEABLE with mergeStateStatus CLEAN, BLOCKED or HAS_HOOKS; GitLab
@@ -28,7 +30,8 @@
 #     failing or pending checks wait on a maintainer label counts as green: each
 #     such check is declared in config/label-gated-checks, one line per check,
 #     <host>/<owner>/<repo> <label> <check name> (the label one word, the check
-#     name the rest of the line, # comments allowed; a line that does not parse
+#     name the rest of the line; blank lines and lines starting with # are
+#     ignored, not inline comments; a line that does not parse
 #     declares nothing), its label is absent from the PR, every other check on
 #     the head completed green (success, neutral or skipped), and every check
 #     and label was read. The gate then prints a "label-wait: <check> (waiting
