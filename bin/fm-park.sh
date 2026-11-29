@@ -17,14 +17,25 @@
 # all pages of its discussions), never a cached verdict. It prints "clean head=<sha>" and
 # exits 0, or prints one "unclean: <reason>" line per failing condition and
 # exits 3; an unreadable forge, an unsupported provider, or a missing pr= exits 1
-# and is never clean. Clean means ready to merge except for a human approval:
+# and is never clean. Clean means ready to merge except for human approval or
+# the explicitly declared maintainer-label waits below; it is a parking verdict,
+# not permission to merge or a no-mistakes CI-readiness verdict:
 #   - open and not a draft;
 #   - no conflict, not behind its base, mergeability computed (GitHub mergeable
 #     MERGEABLE with mergeStateStatus CLEAN, BLOCKED or HAS_HOOKS; GitLab
 #     has_conflicts false with detailed_merge_status mergeable or not_approved);
 #   - CI green on the current head (GitHub statusCheckRollup SUCCESS on the
 #     head commit; GitLab head_pipeline success with its sha the MR's sha); no
-#     CI reported on the current head is not green; on GitHub every check the
+#     CI reported on the current head is not green. A GitHub head whose only
+#     failing or pending checks wait on a maintainer label counts as green: each
+#     such check is declared in config/label-gated-checks, one line per check,
+#     <host>/<owner>/<repo> <label> <check name> (the label one word, the check
+#     name the rest of the line; blank lines and lines starting with # are
+#     ignored, not inline comments; a line that does not parse
+#     declares nothing), its label is absent from the PR, every other check on
+#     the head completed green (success, neutral or skipped), and every check
+#     and label was read. The gate then prints a "label-wait: <check> (waiting
+#     for the <label> label)" line after its clean line. On GitHub every check the
 #     base branch requires has also reported on the head, read with
 #     bin/fm-pr-merge.sh's required-check reading (bin/fm-pr-lib.sh), because
 #     the rollup holds only checks that reported; an unreadable requirement
@@ -52,7 +63,12 @@
 # (state/<id>.check.sh); its backend can prove a stop and launch a replacement;
 # its local copy is clean with HEAD equal to the forge
 # head; bin/fm-crew-state.sh reads done or paused; the agent is idle; the
-# steering inbox holds no unhandled message; and the gate is clean. It then
+# steering inbox holds no unhandled message; and the gate is clean. A worker
+# whose current status declaration is done while its no-mistakes run is held
+# at the ci gate (crew state parked at ci, with no human decision outstanding)
+# has also finished at a ready report, but only when the gate is clean by a
+# label wait alone; the pipeline then owns the branch, so a local copy whose
+# HEAD is an ancestor of the forge head, present in the copy, also matches. It then
 # durably leases a Treehouse slot to the task (treehouse lease, state-only, so a
 # later get never hands the copy out and prune never removes it even if the
 # endpoint shell dies; bin/fm-teardown.sh's treehouse return releases it),
@@ -111,7 +127,8 @@
 #     a close without merge is reported once (marker
 #     state/.review-park-closed-<id>), and with config/park-on-review a clean
 #     gate parks it.
-# Relaunch triggers on a parked lane: the head moved, checks failing, changes
+# Relaunch triggers on a parked lane: the head moved, checks failing (a label
+# wait the gate accepts is not failing), changes
 # requested, a merge conflict, any unresolved review thread, or any new
 # comment (inline review-thread replies included), review or note created or
 # edited after the park (an approval with
@@ -289,19 +306,34 @@ review_bots_json() {
     "$CONFIG/contribution-review-bots"
 }
 
+# The config/label-gated-checks entries for <host>/<owner>/<repo>, as a JSON
+# array of {label, check}; a line that does not parse declares nothing.
+label_gated_json() {  # <host/owner/repo>
+  [ -f "$CONFIG/label-gated-checks" ] || { printf '[]\n'; return 0; }
+  jq -Rn --arg repo "$1" '[inputs | gsub("^\\s+|\\s+$"; "") | select(length > 0 and (startswith("#") | not))
+    | capture("^(?<repo>\\S+)\\s+(?<label>\\S+)\\s+(?<check>.+)$")?
+    | select((.repo | ascii_downcase) == ($repo | ascii_downcase)) | {label, check}]' \
+    "$CONFIG/label-gated-checks"
+}
+
 # --- forge snapshot ---------------------------------------------------------
 # snapshot <pr-url> prints one normalized JSON object, the only input the gate
 # and trigger programs read, so both providers share one decision procedure.
 
 GITHUB_QUERY='query($owner:String!,$repo:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$number){
   state isDraft headRefOid baseRefName mergeable mergeStateStatus reviewDecision
-  commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){nodes{createdAt}} statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name completedAt} ... on StatusContext{context createdAt}}}}}}}
+  labels(first:100){totalCount nodes{name}}
+  commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){nodes{createdAt}} statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name completedAt status conclusion} ... on StatusContext{context createdAt state}}}}}}}
   reviewThreads(first:100){totalCount nodes{isResolved comments(last:100){totalCount nodes{author{login __typename} createdAt updatedAt}}}}
   reviews(last:100){totalCount nodes{author{login __typename} state body submittedAt updatedAt commit{oid}}}
   comments(first:100,after:$endCursor){totalCount nodes{author{login __typename} createdAt updatedAt} pageInfo{hasNextPage endCursor}}
 }}}'
 
+# $gated holds this repository's config/label-gated-checks entries.
 GITHUB_NORMALIZE='
+  def green: if .__typename == "CheckRun"
+    then .status == "COMPLETED" and ((.conclusion // "") | IN("SUCCESS","NEUTRAL","SKIPPED"))
+    else .state == "SUCCESS" end;
   .data.repository.pullRequest as $p
   | if ($p | type) != "object" then error("no pull request") else . end
   | ($p.commits.nodes[0].commit) as $c
@@ -321,6 +353,17 @@ GITHUB_NORMALIZE='
                       then null else $p.mergeStateStatus end),
       ci: (if $r == null then "none" elif $r.state == "SUCCESS" then "success"
            elif ($r.state | IN("FAILURE","ERROR")) then "failure" else "pending" end),
+      ci_label_wait: (
+        ([$p.labels.nodes[]?.name]) as $labels
+        | ($r.contexts.nodes // []) as $ctx
+        | if $r == null or $r.state == "SUCCESS"
+            or ($r.contexts.totalCount // -1) > ($ctx | length)
+            or ($p.labels.totalCount // -1) > ($labels | length) then null
+          else [$ctx[] | select(green | not) | (.name // .context) as $n
+                 | ([$gated[] | select(.check == $n and (.label as $l | any($labels[]; . == $l) | not))] | first) as $g
+                 | if $g == null then null else "\($n) (waiting for the \($g.label) label)" end]
+            | if length > 0 and all(. != null) then . else null end
+          end),
       ci_done_at: ([$r.contexts.nodes[]? | (.completedAt // .createdAt)] | map(select(. != null)) | max),
       pushed_at: ([$c.checkSuites.nodes[]?.createdAt | select(. != null)] | min // $c.committedDate),
       changes_requested: ($p.reviewDecision == "CHANGES_REQUESTED"),
@@ -365,6 +408,7 @@ GITLAB_NORMALIZE='
                       then null else $s end),
       ci: (if $ps == null then "none" elif $ps == "success" then "success"
            elif ($ps | IN("failed","canceled")) then "failure" else "pending" end),
+      ci_label_wait: null,
       ci_done_at: ($hp.finished_at // null),
       pushed_at: ($hp.created_at // null),
       changes_requested: ($s == "requested_changes"),
@@ -399,7 +443,7 @@ github_required_unreported() {  # <graphql-json>
 # required checks not yet reported on the head (null when unreadable), which
 # only the gate reads.
 snapshot() {  # <pr-url> [--required]
-  local url=$1 raw mr discussions enc secs snap missing complete
+  local url=$1 raw mr discussions enc secs snap missing complete gated
   fm_pr_url_parse "$url" || return 1
   case "$FM_PR_PROVIDER" in
     github)
@@ -417,7 +461,8 @@ snapshot() {  # <pr-url> [--required]
             totalCount:$pages[-1].comments.totalCount,
             pageInfo:$pages[-1].comments.pageInfo,
             nodes:[$pages[] | .comments.nodes[]?]})})}}}' 2>/dev/null) || return 1
-      snap=$(printf '%s' "$raw" | jq -c "$GITHUB_NORMALIZE" 2>/dev/null) || return 1
+      gated=$(label_gated_json "$FM_PR_HOST/$FM_PR_PATH") || return 1
+      snap=$(printf '%s' "$raw" | jq -c --argjson gated "$gated" "$GITHUB_NORMALIZE" 2>/dev/null) || return 1
       [ "${2-}" = --required ] || { printf '%s\n' "$snap"; return 0; }
       missing=$(github_required_unreported "$raw") || missing=null
       printf '%s' "$snap" | jq -c --argjson m "$missing" '. + {required_missing: $m}'
@@ -454,6 +499,7 @@ GATE_PROGRAM="$JQ_TIME"'
   def isbot: .bot or (.author | test("\\[bot\\]$")) or (.author | test("^(group|project)_[0-9]+_bot_"))
     or (.author as $a | any($bots[]; . == $a));
   . as $s
+  | ($s.ci == "success" or $s.ci_label_wait != null) as $ci_ok
   | ($s.pushed_at | ts) as $pushed
   | ([($s.ci_done_at | ts), $pushed] | map(select(. != null)) | max) as $anchor
   | ([$s.activity[] | select(isbot) | .author] | unique) as $seen
@@ -468,7 +514,7 @@ GATE_PROGRAM="$JQ_TIME"'
        elif $s.conflict == "behind" then "the branch is behind its base"
        elif $s.conflict == "unknown" then "mergeability is not computed yet (\($s.merge_status))" else empty end),
       (if $s.blocked_other != null then "the forge reports merge status \($s.blocked_other)" else empty end),
-      (if $s.ci != "success" then "CI is \($s.ci) on head \($s.head[0:12])" else empty end),
+      (if $ci_ok then empty else "CI is \($s.ci) on head \($s.head[0:12])" end),
       (if ($s | has("required_missing") | not) then empty
        elif $s.required_missing == null then "the required checks of the base branch could not be read"
        elif ($s.required_missing | length) > 0 then "required check(s) \($s.required_missing | join(", ")) have not reported on head \($s.head[0:12])"
@@ -477,11 +523,11 @@ GATE_PROGRAM="$JQ_TIME"'
       (if $s.threads_unresolved > 0 then "\($s.threads_unresolved) review thread(s) unresolved" else empty end),
       (if ($s.threads_complete | not) then "review threads could not all be read" else empty end),
       (if ($s.comments_complete | not) then "review comments could not all be read" else empty end),
-      (if $settled or $s.ci != "success" then empty
+      (if $settled or ($ci_ok | not) then empty
        elif ($seen | length) > 0 then "automated reviewers (\($seen | join(", "))) have not submitted a review of this head; quiet window \($left)s left"
        else "no automated reviewer has submitted a review of this head; quiet window \($left)s left" end)
     ]
-  | {clean: (length == 0), head: $s.head, reasons: .}'
+  | {clean: (length == 0), head: $s.head, reasons: ., label_wait: ($s.ci_label_wait // [])}'
 
 TRIGGER_PROGRAM="$JQ_TIME"'
   . as $s
@@ -489,7 +535,7 @@ TRIGGER_PROGRAM="$JQ_TIME"'
       state: $s.state,
       triggers: [
         (if $s.head != $head then "the head moved to \($s.head[0:12])" else empty end),
-        (if $s.ci == "failure" then "checks are failing on \($s.head[0:12])" else empty end),
+        (if $s.ci == "failure" and $s.ci_label_wait == null then "checks are failing on \($s.head[0:12])" else empty end),
         (if $s.changes_requested then "changes were requested" else empty end),
         (if $s.conflict == "conflict" then "the PR has merge conflicts" else empty end),
         (if $s.threads_unresolved > 0 then "\($s.threads_unresolved) review thread(s) unresolved" else empty end),
@@ -516,6 +562,7 @@ gate_eval() {  # <id> <expect-head>
 gate_print() {  # <gate-json>; returns 0 clean, 3 unclean
   if [ "$(printf '%s' "$1" | jq -r .clean)" = true ]; then
     printf 'clean head=%s\n' "$(printf '%s' "$1" | jq -r .head)"
+    printf '%s' "$1" | jq -r '.label_wait[] | "label-wait: " + .'
     return 0
   fi
   printf '%s' "$1" | jq -r '.reasons[] | "unclean: " + .'
@@ -537,9 +584,25 @@ cmd_gate() {
 
 # --- park ------------------------------------------------------------------
 
+# A worker that reported done while its no-mistakes run is held at the ci gate:
+# crew state parked at ci with no human decision outstanding, and the status
+# log's current declaration (bin/fm-classify-lib.sh) a done line.
+ci_held_at_ready_report() {  # <id> <crew-line>
+  case "$2" in
+    'state: parked · source: run-step · parked at ci'|'state: parked · source: run-step · parked at ci:'*|'state: parked · source: run-step · parked at ci · '*) ;;
+    *) return 1 ;;
+  esac
+  # shellcheck disable=SC2016  # The inner script expands after bash -c receives positional args.
+  bash -c '. "$1/fm-classify-lib.sh"
+    case "$3 · " in *" · $FM_GATE_HUMAN_DECISION · "*) exit 1 ;; esac
+    [ "$(status_line_verb "$(status_current_line "$2" ship)")" = done ]' \
+    _ "$SCRIPT_DIR" "$STATE/$1.status" "$2" 2>/dev/null
+}
+
 # Local preconditions that make a park reversible: an armed merge poll, a clean
 # copy at the forge head, a worker that finished its turn and reported, and no
-# instruction waiting for it. Prints the first refusal and returns 1.
+# instruction waiting for it. Prints the first refusal and returns 1; prints
+# ci-held when the worker's ready report stands at a ci-held run.
 park_preflight() {  # <id>
   local id=$1 meta kind pr wt crew secs backend
   meta="$STATE/$id.meta"
@@ -567,7 +630,9 @@ park_preflight() {  # <id>
   crew=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE fm_run_timed "$secs" "$CREW_STATE_BIN" "$id" 2>/dev/null | head -1 || true)
   case "$crew" in
     'state: done '*|'state: paused '*) ;;
-    *) echo "the worker has not finished at a ready report (${crew:-crew state unreadable})"; return 1 ;;
+    *)
+      if ci_held_at_ready_report "$id" "$crew"; then echo ci-held; return 0; fi
+      echo "the worker has not finished at a ready report (${crew:-crew state unreadable})"; return 1 ;;
   esac
 }
 
@@ -607,17 +672,29 @@ slot_lease() {  # <id>
 }
 
 cmd_park() {
-  local id=${1-} why result head local_head pr lease parked_at out rc=0 line inbox_lock
+  local id=${1-} why result head local_head pr lease parked_at out rc=0 line inbox_lock wt held wait
   task_id_ok "$id" || die "usage: fm-park.sh park <task-id>" 2
   lock_try "$(lane_lock "$id")" || die "another park action holds $id"
   why=$(park_preflight "$id") || die "refusing to park $id: $why"
+  held=$why
   result=$(gate_eval "$id" "") || die "refusing to park $id: its PR could not be read from the forge"
   if ! gate_print "$result" > "$PARK_TMP/gate" ; then
     die "refusing to park $id: $(sed 's/^unclean: //' "$PARK_TMP/gate" | paste -sd ';' - | sed 's/;/; /g')" 3
   fi
+  wait=$(printf '%s' "$result" | jq -r '.label_wait | join("; ")')
+  [ "$held" != ci-held ] || [ -n "$wait" ] \
+    || die "refusing to park $id: its no-mistakes run is held at the ci gate, but no check waits on a maintainer label" 3
   head=$(printf '%s' "$result" | jq -r .head)
-  local_head=$(git -C "$(fm_meta_get "$STATE/$id.meta" worktree)" rev-parse HEAD 2>/dev/null || true)
-  [ "$local_head" = "$head" ] || die "refusing to park $id: the local copy is at ${local_head:0:12}, the PR head is ${head:0:12}"
+  wt=$(fm_meta_get "$STATE/$id.meta" worktree)
+  local_head=$(git -C "$wt" rev-parse HEAD 2>/dev/null || true)
+  if [ "$local_head" != "$head" ]; then
+    # A ci-held run's pipeline pushes its own fix commits, so its copy may
+    # trail the PR head it pushed; nothing in the copy is outside the PR.
+    if ! { [ "$held" = ci-held ] && [ -n "$local_head" ] && git -C "$wt" cat-file -e "$head^{commit}" 2>/dev/null \
+      && git -C "$wt" merge-base --is-ancestor "$local_head" "$head" 2>/dev/null; }; then
+      die "refusing to park $id: the local copy is at ${local_head:0:12}, the PR head is ${head:0:12}"
+    fi
+  fi
   pr=$(fm_meta_get "$STATE/$id.meta" pr)
   lease=$(slot_lease "$id") || die "refusing to park $id: its pool slot could not be leased durably"
   # Review activity after this moment relaunches the lane once it is parked.
@@ -645,7 +722,7 @@ cmd_park() {
   fi
   record_write "$id" "pr=$pr" "head=$head" "parked_at=$parked_at" "slot_leased=$lease" \
     || die "$id: the agent was stopped but its park record could not be marked parked; the next tick settles it"
-  line="paused [at=$(date +%s)]: parked on review: PR $pr clean at ${head:0:12}; agent stopped, relaunches on review activity"
+  line="paused [at=$(date +%s)]: parked on review: PR $pr clean at ${head:0:12}${wait:+ ($wait)}; agent stopped, relaunches on review activity"
   status_append "$id" "$line"
   fm_parent_channel_report "$FM_HOME" "$STATE" "$line" >/dev/null 2>&1 || true
   printf 'parked %s: PR %s clean at %s; agent stopped\n' "$id" "$pr" "${head:0:12}"
