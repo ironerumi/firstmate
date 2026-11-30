@@ -116,6 +116,23 @@ run_in_repo no-mistakes axi run
 assert_allowed "a flagless axi run reattach under its own live run"
 pass "a flagless axi run reattaches to the live run"
 
+for probe in "--wait" "--wait 2m" "--wait=2m" "--wait 30s --wait=1m"; do
+  # shellcheck disable=SC2086 # deliberate word splitting of the probe argument list
+  run_in_repo no-mistakes axi run $probe
+  assert_allowed "a wait-only axi run $probe under its own live run"
+  nm_called_with "axi run $probe" || fail "wait-only reattach must reach the real binary unchanged"
+done
+pass "wait-only axi run forms reattach to the live run"
+
+for probe in "--wait --intent x" "--wait 2m --intent x" "--wait=2m --intent x" "--closes 1" "--wait --closes 1" "--wait 2m extra"; do
+  : > "$NM_FAKE_LOG"
+  # shellcheck disable=SC2086 # deliberate word splitting of the probe argument list
+  run_in_repo no-mistakes axi run $probe
+  assert_refused nm-run-active "a non-wait-only axi run $probe under a live run"
+  nm_called_with "axi run $probe" && fail "a refused run must never reach the real binary"
+done
+pass "run-starting arguments remain refused even alongside wait flags"
+
 run_in_repo no-mistakes rerun
 assert_refused nm-run-active "rerun under a live run"
 pass "rerun is refused while a run is live"
