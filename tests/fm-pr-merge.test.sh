@@ -3606,6 +3606,59 @@ test_github_updated_head_other_refusals_stop_waiting() {
   pass "fm-pr-merge immediately refuses draft, closed, conflicting, or unreadable updated heads despite pending or missing checks"
 }
 
+test_github_behind_unrelated_requires_attended_admin_and_green() {
+  local case_dir rc scenario head
+  local args=()
+  head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  for scenario in green no-override no-admin admin-false no-flag red conflict away both-flags; do
+    case_dir=$(make_case "github-behind-unrelated-$scenario")
+    add_gh_mocks "$case_dir" "$head"
+    jq '.mergeStateStatus = "BEHIND"' "$case_dir/github-view.json" > "$case_dir/view.tmp"
+    mv "$case_dir/view.tmp" "$case_dir/github-view.json"
+    args=(--behind-unrelated --attended-override -- --admin)
+    case "$scenario" in
+      no-override) args=(--behind-unrelated -- --admin) ;;
+      no-admin) args=(--behind-unrelated --attended-override) ;;
+      admin-false) args=(--behind-unrelated --attended-override -- --admin=false) ;;
+      no-flag) args=(--attended-override -- --admin) ;;
+      both-flags) args=(--behind-unrelated --update-branch --attended-override -- --admin) ;;
+      red)
+        jq '.statusCheckRollup[0].conclusion = "FAILURE"' "$case_dir/github-view.json" > "$case_dir/view.tmp"
+        mv "$case_dir/view.tmp" "$case_dir/github-view.json"
+        ;;
+      conflict)
+        jq '.mergeable = "CONFLICTING"' "$case_dir/github-view.json" > "$case_dir/view.tmp"
+        mv "$case_dir/view.tmp" "$case_dir/github-view.json"
+        ;;
+      away) write_away_record "$case_dir" --words 'merge task-x1 when green' ;;
+    esac
+    set +e
+    run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/6184 "${args[@]}" \
+      > "$case_dir/stdout" 2> "$case_dir/stderr"
+    rc=$?
+    set -e
+    assert_no_grep '/update-branch' "$case_dir/gh.log" "$scenario: must not update the branch"
+    if [ "$scenario" = green ]; then
+      expect_code 0 "$rc" "behind-unrelated: attended admin must merge green BEHIND as-is"
+      assert_logged_gh_merge "$case_dir" 6184 example/repo --squash --admin
+      assert_grep "pr_merge_behind_unrelated=$head" "$case_dir/state/task-x1.meta" \
+        "behind-unrelated: assertion must be recorded against the merged head"
+    else
+      [ "$rc" -ne 0 ] || fail "$scenario: unsafe behind-unrelated merge must refuse"
+      assert_no_grep 'pr merge' "$case_dir/gh.log" "$scenario: refusal reached the forge"
+      case "$scenario" in
+        red) assert_grep "check 'ci' is not green" "$case_dir/stderr" "red: missing check refusal" ;;
+        conflict) assert_grep 'CONFLICTING' "$case_dir/stderr" "conflict: missing conflict refusal" ;;
+        no-flag) assert_grep 'requires explicit --update-branch consent' "$case_dir/stderr" "no-flag: old refusal changed" ;;
+      esac
+    fi
+    [ "$(cat "$case_dir/github-head")" = "$head" ] || fail "$scenario: head changed"
+  done
+  pass "fm-pr-merge merges unrelated BEHIND commits as-is only with attended admin authority and green checks"
+}
+
+test_github_behind_unrelated_requires_attended_admin_and_green
+
 test_github_updated_head_other_refusals_stop_waiting
 test_github_behind_update_refuses_concurrent_head_change
 test_github_zero_exit_queue_required_refuses_with_exact_retry
