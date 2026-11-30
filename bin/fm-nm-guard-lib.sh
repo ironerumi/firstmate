@@ -418,7 +418,7 @@ fm_nm_guard_push_scope() {  # <git args...>
 # `none` covers every inspection and continuation path on purpose - axi status,
 # axi logs, axi respond, attach, runs, status, doctor, any git command that is
 # not a push, and any push that fm_nm_guard_push_scope does not classify as the
-# branch's own. A flagless axi run is `reattach`.
+# branch's own. A flagless or wait-only axi run is `reattach`.
 fm_nm_guard_action() {  # <tool> [args...]
   local tool=$1 arg sub='' axi=0 expect_value=0
   shift
@@ -443,11 +443,25 @@ fm_nm_guard_action() {  # <tool> [args...]
       done
       case "$axi:$sub" in
         1:run)
-          # `axi run` with nothing after it reattaches to the branch's own run
-          # (its --help: "Omit flags to reattach"); any flag or argument can
-          # start or replace a run. The decision treats it as a run except
-          # under a live run, where the run is the caller's own.
-          if [ "$*" = "axi run" ]; then printf 'reattach'; else printf 'run'; fi
+          # Only a plain `axi run` prefix with no run-starting arguments may
+          # reattach. Wait flags bound the hold without changing the run.
+          if [ "${1:-}" != axi ] || [ "${2:-}" != run ]; then
+            printf 'run'; return 0
+          fi
+          shift 2
+          while [ "$#" -gt 0 ]; do
+            case "$1" in
+              --wait)
+                shift
+                if [ "$#" -gt 0 ]; then
+                  case "$1" in -*) ;; *) shift ;; esac
+                fi
+                ;;
+              --wait=*) shift ;;
+              *) printf 'run'; return 0 ;;
+            esac
+          done
+          printf 'reattach'
           return 0
           ;;
         0:rerun) printf 'run'; return 0 ;;
@@ -489,7 +503,7 @@ fm_nm_guard_decide() {  # <action> <state> <run-id> <step> <status-file>
   local action=$1 state=$2 run_id=$3 step=$4 status_file=${5:-} where tab
   tab=$(printf '\t')
   [ "$action" != none ] || { printf 'allow'; return 0; }
-  # A flagless `axi run` under a live run reattaches to this branch's own run
+  # A flagless or wait-only `axi run` reattaches to this branch's own live run
   # (the run is read from this worktree's branch), so the run owner may do it;
   # in every other state it keeps the replacement-run decision.
   if [ "$action" = reattach ]; then
