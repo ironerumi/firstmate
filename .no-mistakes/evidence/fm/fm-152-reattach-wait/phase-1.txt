@@ -1,0 +1,6 @@
+Phase 1: bin/fm-test-run.sh --list --changed selected fm-nm-guard and fm-fork-runner-local. Narrowed to the changed guard test; fork-runner-local was not run because it does not directly exercise this classifier change.
+Executed: bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-nm-guard.test.sh
+Result: exit 0, 43 seconds. No assertion failures or time-bound suites.
+The initial listing attempt was rejected because a transient timer file was present; removed that file and repeated the listing successfully before testing.
+The guard suite executes the real PATH shims against a simulated no-mistakes boundary. It proves local guard forwarding/refusal, not actual daemon reattachment.
+Phase 2: skipped because phase 1 covers all changed classifier behavior, as required by the runbook. No pipeline-control commands were executed.

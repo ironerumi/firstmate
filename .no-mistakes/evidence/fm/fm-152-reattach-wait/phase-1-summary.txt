@@ -1,0 +1,4 @@
+Phase 1: bin/fm-test-run.sh --list --changed selected fm-nm-guard and fm-fork-runner-local. Narrowed to changed targeted suite tests/fm-nm-guard.test.sh.
+Executed bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-nm-guard.test.sh: exit 0, duration 123 seconds. No failed assertions or time bounds.
+Initial listing attempt encountered an agent-created timer file; removed it and repeated listing successfully. Final worktree clean.
+Phase 2 skipped: targeted suite covers changed guard behavior. The suite executes the real shim with a fake no-mistakes status/command boundary; it is not live daemon reattachment evidence. Additional live pipeline-control execution was not performed under this phase's authority. No product changes made.

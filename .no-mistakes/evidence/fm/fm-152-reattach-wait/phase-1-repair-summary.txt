@@ -1,0 +1,6 @@
+Phase 1: bin/fm-test-run.sh --list --changed completed successfully and listed fm-nm-guard and fm-fork-runner-local. Narrowed to tests/fm-nm-guard.test.sh, the changed targeted test covering the changed guard library.
+Ran bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-nm-guard.test.sh: exit 0, 55.5 seconds. All assertions passed, including wait-only argument forwarding and refusal of run-starting arguments. No assertion failure reproduced; no suite hit the time bound.
+The requested brief edit and its associated test execution are blocked by a caller restriction. No repair applied; bin/fm-brief.sh remains unchanged. The requested CLI/brief mismatch remains unresolved, not a successful repair.
+No linters or static analysis executed, as prohibited by this test-phase prompt. No source changes or transient worktree artifacts created; git status remains clean.
+Phase 2 skipped: guard behavior is covered by tests/fm-nm-guard.test.sh using a simulated daemon boundary. This is not new live daemon proof. No pipeline control performed, and no real-daemon validation demanded. The previously supplied live proof is accepted as context, not represented as newly executed here.
+Overall: focused guard tests passed; requested repair blocked.
