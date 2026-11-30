@@ -14,7 +14,7 @@
 #
 # Usage:
 #   fm-pr-merge.sh <task-id> <pr-url> [--attended-override] [--update-branch]
-#     [--expected-head <full-sha>]
+#     [--behind-unrelated] [--expected-head <full-sha>]
 #     [--allow-red <check>] [--allow-missing <check>] [--allow-no-pipeline]
 #     [-- <forge merge flags>]
 #   fm-pr-merge.sh -h | --help
@@ -94,6 +94,13 @@
 # any refused pre-update guard stops before the update.
 # Updating a green BEHIND GitHub PR requires explicit --update-branch consent on the
 # authorized merge request; without it, refusal leaves the source branch alone.
+# Alternatively, --behind-unrelated asserts the base commits are unrelated and
+# non-overlapping, permitting a green BEHIND PR to merge as-is only together with
+# --attended-override -- --admin. It is GitHub-only, attended-only, and mutually
+# exclusive with --update-branch. It waives only the behind-branch refusal;
+# every other preflight and existing check-waiver rule remains unchanged.
+# After acceptance, pr_merge_behind_unrelated=<verified-head> records the assertion
+# in task metadata. Without this flag, the existing behind refusal stays.
 # Consent includes retaining the update if checks on the new head later fail.
 # With that opt-in, any merge method may update the branch.
 # A supplied --expected-head remains pinned through the update: the source
@@ -224,7 +231,7 @@
 # explicit captain instruction and never skips the live green check, the
 # away-record read, or a captain hold.
 #
-# Usage: fm-pr-merge.sh <task-id> <pr-url> [--attended-override] [--update-branch] [--expected-head <full-sha>] [--allow-red <check-name>] [--allow-missing <check-name>] [--allow-no-pipeline] [-- <extra forge merge args>]
+# Usage: fm-pr-merge.sh <task-id> <pr-url> [--attended-override] [--update-branch] [--behind-unrelated] [--expected-head <full-sha>] [--allow-red <check-name>] [--allow-missing <check-name>] [--allow-no-pipeline] [-- <extra forge merge args>]
 #
 # On GitLab, this script confirms the MR is actually merged before reporting it;
 # an auto-merge-queued or unconfirmed request leaves the poll armed and records
@@ -303,6 +310,7 @@ fi
 shift 2
 ATTENDED_OVERRIDE=false
 UPDATE_BRANCH=false
+BEHIND_UNRELATED=false
 ALLOW_NO_PIPELINE=false
 ALLOW_RED=()
 ALLOW_MISSING=()
@@ -316,6 +324,14 @@ while [ "$#" -gt 0 ]; do
     --update-branch)
       UPDATE_BRANCH=true
       shift
+      ;;
+    --behind-unrelated)
+      BEHIND_UNRELATED=true
+      shift
+      ;;
+    --behind-unrelated=*)
+      echo "error: --behind-unrelated takes no value" >&2
+      exit 2
       ;;
     --update-branch=*)
       echo "error: --update-branch takes no value" >&2
@@ -631,6 +647,28 @@ reject_protected_forge_args() {
     esac
   done
 }
+
+if [ "$BEHIND_UNRELATED" = true ]; then
+  if [ "$PROVIDER" != github ] || [ "$ATTENDED_OVERRIDE" != true ]; then
+    echo "error: --behind-unrelated requires GitHub and --attended-override -- --admin" >&2
+    exit 2
+  fi
+  if [ "$UPDATE_BRANCH" = true ]; then
+    echo "error: --behind-unrelated and --update-branch are mutually exclusive" >&2
+    exit 2
+  fi
+  behind_admin=false
+  for arg in "$@"; do
+    case "$arg" in
+      --admin|--admin=true) behind_admin=true ;;
+      --admin=*) behind_admin=false ;;
+    esac
+  done
+  if [ "$behind_admin" != true ]; then
+    echo "error: --behind-unrelated requires --attended-override -- --admin" >&2
+    exit 2
+  fi
+fi
 
 reject_repo_overrides "$@" || exit 1
 reject_head_overrides "$@" || exit 1
@@ -1639,6 +1677,10 @@ require_current_away_authority() {
       return 2
     fi
   fi
+  if [ "$FM_PR_AWAY_POSTURE" = true ] && [ "$BEHIND_UNRELATED" = true ]; then
+    echo "error: --behind-unrelated is attended-only" >&2
+    return 2
+  fi
   fm_lease_forbid_branch "PR merge (fm-pr-merge)" --away-relocated
   resolve_merge_authority || return 1
   if [ "$FM_PR_AWAY_POSTURE" = true ] && [ "${#ALLOW_RED[@]}" -gt 0 ]; then
@@ -1662,6 +1704,9 @@ persist_accepted_merge_authority() {
   fm_merge_authority_persist "$STATE" "$ID" "$META" \
     "$PROVIDER" "$PR_HOST" "$PR_PATH" "$PR_NUMBER" "$FM_PR_MERGE_AUTHORITY" \
     || status=1
+  if [ "$status" -eq 0 ] && [ "$BEHIND_UNRELATED" = true ] && [ "$FM_PR_GITHUB_BEHIND" = true ]; then
+    printf 'pr_merge_behind_unrelated=%s\n' "$FM_PR_MERGE_HEAD" >> "$META" || status=1
+  fi
   fm_lock_release "$MERGE_META_LOCK" || status=1
   MERGE_META_LOCK=
   if [ "$status" -eq 0 ]; then
@@ -1920,7 +1965,7 @@ case "$PROVIDER" in
     require_current_away_authority || away_status=$?
     [ "$away_status" -eq 0 ] || exit "$away_status"
     refuse_github_queue_while_away || exit 2
-    if [ "$FM_PR_GITHUB_BEHIND" = true ]; then
+    if [ "$FM_PR_GITHUB_BEHIND" = true ] && [ "$BEHIND_UNRELATED" != true ]; then
       if [ "$UPDATE_BRANCH" != true ]; then
         echo "error: $URL is behind its base; updating its source branch requires explicit --update-branch consent on this authorized merge request (the update remains if new checks prevent merging)" >&2
         exit 1
