@@ -101,8 +101,8 @@
 # every other preflight and existing check-waiver rule remains unchanged.
 # After acceptance, pr_merge_behind_unrelated=<verified-head> records the assertion
 # in task metadata. Without this flag, the existing behind refusal stays.
-# Consent includes retaining the update if checks on the new head later fail.
-# With that opt-in, any merge method may update the branch.
+# Consent to --update-branch includes retaining the update if checks on the new
+# head later fail. With --update-branch, any merge method may update the branch.
 # A supplied --expected-head remains pinned through the update: the source
 # branch may advance under explicit consent, but merging that new head needs
 # a new authorized request naming it as the expected head.
