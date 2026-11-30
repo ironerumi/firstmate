@@ -1,0 +1,11 @@
+Phase 1 targeted validation
+Selection: bash bin/fm-test-run.sh --list --changed (initial attempt refused a transient timer file; removed immediately, then selection succeeded).
+Narrowed suite: tests/fm-pr-merge.test.sh only, corresponding to the changed merge helper and test file. Gate configuration was unchanged.
+Executed: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-pr-merge.test.sh
+Result: per-script time bound reached (child exit 124; runner exit 1). Suite is UNTESTED, not failed, under the runbook. No assertion failure was observed before termination. No rerun performed.
+Completed checks include the added nine-case behind-unrelated matrix: green, missing attended override, missing admin, admin=false, default no-flag refusal, red checks, conflict, away posture, and conflicting update consent. Its assertions checked merge-call flags, no branch-update call, unchanged synthetic head, and recorded merge metadata.
+These checks use mocked forge executables and are not live GitHub validation. They do not establish administrator authorization, a real accepted merge, or absence of an actual branch update on GitHub.
+Phase 2: not started; the existing matrix covers the changed helper behavior at the mocked boundary. A real merge action was blocked by a caller restriction. No real GitHub merge was attempted.
+No source edits, linter runs, additional suites, or pipeline-control operations performed. Working tree clean after suite termination.
+Overall: inconclusive for live product acceptance; targeted mocked regression completed, but the suite timed out and no real forge merge was driven. Remaining broad regression belongs to CI.
+Evidence: targeted-suite.log and targeted-suite.exit in this directory. These are diagnostic records, not product-level live artifacts.

@@ -1,0 +1,8 @@
+Verdict: inconclusive; no reproducible assertion failure or product fix identified.
+Phase 1: bash bin/fm-test-run.sh --list --changed succeeded. Diff changes only bin/fm-pr-merge.sh, tests/fm-pr-merge.test.sh, docs/architecture.md; narrowed to tests/fm-pr-merge.test.sh.
+Ran once: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-pr-merge.test.sh.
+Suite untested: time bound (300109ms, suite exit 124, runner exit 1). All completed assertions emitted ok; suite did not finish. The runner's timeout is not classified as an assertion failure. Do not rerun.
+Evidence: repair-targeted-suite.log and repair-targeted-suite.exit in this directory.
+The prior full-suite pass described in the supplied verification plan remains historical author-supplied evidence, not a freshly verified pass.
+Phase 2: live merge scenario blocked by a caller restriction; no remote repository created and no merge attempted. Missing-opt-in and missing-attended-override live scenarios were not attempted because the requested live fixture culminates in that blocked merge; no authorized live fixture was established. Red-check, conflict, away, and simultaneous-update refusal scenarios remain unverified in this run; focused suite did not finish. Existing merge preflight coverage remains incomplete due to time bound.
+No source changes justified: reported finding is missing live evidence, not a demonstrated code/test defect. No linters, full suites, or pipeline-control commands run. Worktree status clean; process check found no remaining targeted test runner or suite.

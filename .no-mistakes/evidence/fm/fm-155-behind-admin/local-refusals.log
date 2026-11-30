@@ -1,0 +1,24 @@
+
+Scenario: Missing attended override
+Command: bash bin/fm-pr-merge.sh task-proof https://github.com/example/repo/pull/1 --behind-unrelated -- --admin
+error: --behind-unrelated requires GitHub and --attended-override -- --admin
+exit=2
+Observed: request refused; isolated task state remains empty.
+
+Scenario: Missing administrator flag
+Command: bash bin/fm-pr-merge.sh task-proof https://github.com/example/repo/pull/1 --behind-unrelated --attended-override
+error: --behind-unrelated requires --attended-override -- --admin
+exit=2
+Observed: request refused; isolated task state remains empty.
+
+Scenario: Explicitly disabled administrator flag
+Command: bash bin/fm-pr-merge.sh task-proof https://github.com/example/repo/pull/1 --behind-unrelated --attended-override -- --admin=false
+error: --behind-unrelated requires --attended-override -- --admin
+exit=2
+Observed: request refused; isolated task state remains empty.
+
+Scenario: Conflicting update consent
+Command: bash bin/fm-pr-merge.sh task-proof https://github.com/example/repo/pull/1 --behind-unrelated --update-branch --attended-override -- --admin
+error: --behind-unrelated and --update-branch are mutually exclusive
+exit=2
+Observed: request refused; isolated task state remains empty.
