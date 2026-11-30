@@ -1,0 +1,6 @@
+Targeted suite passed: tests/fm-brief.test.sh, exit 0, 55.4 seconds, no time bounds or skips.
+Real local CLI capture: generated ship and scout briefs with synthetic task/project identifiers and an isolated worktree-local FM_HOME with config/wait-no-turns. Both deliver flagless `no-mistakes axi run` and explicitly forbid repeating respond. Retained ship-brief.md and scout-brief.md are final generated public prompt interfaces, not implementation snapshots or evidence of LLM interpretation.
+Captured real installed `no-mistakes axi run --help`, exit 0: ordinary reattachment needs no input; --wait takes a duration and defaults to 8m0s. No pipeline was started or controlled.
+Manually reviewed the changed documentation table and paragraph: both duration forms are documented as reattachments; run-starting arguments remain refused. This documentation-only surface cannot itself be executed.
+Evidence capture initially failed because fm_run_timed did not inherit the shell function; exported the function and repeated successfully. No product failure.
+Removed disposable FM_HOME; final git status --short was empty. All commands completed synchronously; no background jobs were started. No screenshot: changed public output is Markdown/CLI instructions, not a rendered UI.

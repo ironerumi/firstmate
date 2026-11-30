@@ -1,0 +1,2 @@
+scaffolded: {run-worktree}/.brief-evidence-home/data/evidence-ship/brief.md (ship, mode=no-mistakes; replace {TASK} and {FIRSTMATE_SPEC})
+scaffolded: {run-worktree}/.brief-evidence-home/data/evidence-scout/brief.md (scout; replace {TASK} and {FIRSTMATE_SPEC})

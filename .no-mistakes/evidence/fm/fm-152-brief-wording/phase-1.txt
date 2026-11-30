@@ -1,0 +1,6 @@
+Phase 1: bin/fm-test-run.sh --list --changed initially refused an unmapped transient timer file; removed it immediately and repeated successfully.
+Narrowed selection: tests/fm-brief.test.sh (changed test and direct suite for changed bin/fm-brief.sh).
+Ran: bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-brief.test.sh
+Result: exit 0, 55.4 seconds, no gate skip, no failures, no time bounds.
+The suite executes the real brief generator for ship, scout, and secondmate scaffolds, including config/wait-no-turns and the disabled-flag boundary. Generated worker instructions are the public output contract under test, not evidence of agent interpretation or a downstream no-mistakes reattachment.
+Phase 2 unnecessary: this suite covers all changed executable output. Documentation has no executable surface. No pipeline-control commands will be invoked from inside this gate.

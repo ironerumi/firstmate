@@ -1,0 +1,110 @@
+Triggers a pipeline run for the current branch and drives it. Without
+--yes it blocks until the first approval gate, CI-ready point, or final outcome and
+prints it. With --yes it auto-resolves eligible gates (fixing actionable
+findings - including ask-user findings, with no escalation - then
+accepting the result) until a decision point or outcome.
+Protected-path and Test unvalidated-work refusals require an explicit
+response, even with --yes, and so does an open review question, which is
+settled by `axi answer` rather than by a verdict.
+
+Starting a new run requires --intent TEXT, --intent-file PATH, or --intent -
+(read stdin to EOF). Pass what the user set out to accomplish, not a
+description of the diff. Inputs are mutually exclusive and must not be
+empty or whitespace-only; no transcript inference is used. File/stdin
+text reaches the run request unchanged; ordinary runs still trim outer
+whitespace when storing intent. Prefer file/stdin to interpolating prose
+into shell commands: the caller's shell can expand
+backticks and dollars in --intent TEXT before no-mistakes receives it.
+Ordinary reattachment needs no input and keeps the existing run's intent.
+
+--wait bounds this hold (default 8m) so an agent harness with a 10-minute
+tool cap gets a structured return instead of an unbounded hang. Elapsed wait
+is not a failed run: inspect with axi status and reattach. A slow live daemon
+is retried after a health probe rather than reported as I/O failure.
+
+--launch-nonce with --validation-generation enables strict proof mode.
+Before driving, AXI emits a receipt with the durable run ID, created or
+reused disposition, full submitted head, and a digest of the exact
+persisted intent; raw intent is never included.
+
+--base-branch targets an integration branch other than the repository default
+for this run only (for example an epic branch). It overrides pr.base_branch
+in repo config and is persisted on the run for rebase, PR, and CI steps.
+
+--no-publish-intent keeps the generated public Intent section out of the
+PR body for this run. It is tighten-only: it can never publish intent on a
+repository whose trusted pr.publish_intent disabled it. The full intent
+still reaches every step prompt except the PR-drafting turns, which then
+draft from the diff and commit messages only. It is persisted on the run;
+the global intent.publish_intent: false default applies to runs started
+without it. The running daemon must honor it; an older daemon is refused.
+
+--closes <issue> adds a closing reference (Closes #42) to the PR body's
+Issues section. Repeat it for each issue the PR fully resolves; a value is
+an issue number or a project-qualified reference (owner/repo#42, or
+group/subgroup/repo#42 on GitLab). References are deduplicated, kept through
+that run's PR-body refreshes, inherited by rerun, and verified on the live
+PR; a later run started without --closes drops them. Without it no closing
+reference is added or inferred. The forge closes the issue only when the PR
+merges into the default branch. A provider that does not close issues from
+the PR body fails the step instead of publishing a reference that would
+close nothing. Reattaching may add references until the PR body has been
+composed. It cannot be combined with --skip pr.
+
+--pr-title TEXT and --pr-body-file PATH (- reads stdin) supply the PR
+title and description when this run creates or updates the PR: the
+usual appendix (Intent, evidence in the pr.appendix mode, Issues) and the
+attestation follow the description. Either works alone; the other is
+drafted. pr.title_format applies to a supplied title. Under pr.template
+the description must keep the template's top-level # headings. A supplied
+description is owned author text that later runs keep byte for byte. On
+an existing PR freshly passed flags replace only their named fields;
+inherited rerun values do not request an update. Empty or oversized titles,
+control or bidi characters, and no-mistakes markers are refused before any
+push. They are inherited by rerun and retry, and cannot be combined with
+--skip pr.
+
+--model and/or --effort opt into an immutable Pi profile for a new run.
+An omitted field comes from agent_config.pi; both must resolve. Requires
+Pi-only agents; raw native selection flags conflict. The pin outranks
+configured review-role profiles and survives config edits, retries and recovery.
+--reviewer selects an independent immutable reviewer harness. Its model and
+effort come from --reviewer-model/--reviewer-effort or agent_config defaults.
+Supported reviewer pins: claude, codex, copilot, grok, opencode, pi. Both
+model and effort must resolve; harnesses without both mechanisms are refused.
+It overrides reviewer routing, including a Pi run pin, without changing the
+primary or fixer. Reruns inherit it unless explicitly replaced.
+Omit flags to reattach; a different selection cannot change an active run.
+
+The calling agent drives AXI approval gates but does not become the pipeline
+agent. The daemon requires a supported native agent binary, the `agent: cursor`
+or `agent: devin` ACP alias, or an explicit `acp:<target>` through `acpx`, and
+fails before the first step when none can run.
+
+Commit post-pipeline follow-up work on top of the existing branch so every pipeline fix commit remains present. Never abort-and-restart, reset, or replace the branch in a way that drops prior gate-fix commits.
+
+Usage:
+  no-mistakes axi run [flags]
+
+Flags:
+      --base-branch string             integration branch to open the PR against for this run only (overrides pr.base_branch)
+      --base-remote string             integration remote for this run only (default origin; independent of the fork push target)
+      --caller-restrictions string     capture caller action restrictions from a UTF-8 file as immutable run instructions (new runs only)
+      --closes stringArray             issue this PR closes when merged; repeat for multiple issues (42, owner/repo#42, or a nested GitLab project path)
+      --effort string                  Pi reasoning effort to pin: minimal, low, medium, high, xhigh, max (overrides agent_config.pi.effort)
+  -h, --help                           help for run
+      --intent string                  what the user set out to accomplish; '-' reads stdin to EOF (exclusive with --intent-file)
+      --intent-file string             read intent from this file, relative to the current directory (exclusive with --intent)
+      --launch-nonce string            opaque nonce for a daemon-bound pre-drive launch receipt
+      --model string                   exact Pi provider/model ID to pin for a new run (overrides agent_config.pi.model)
+      --no-publish-intent              keep the generated Intent section out of the PR body for this run (tighten-only; full intent still reaches every step prompt except PR drafting)
+      --pr-body-file string            read the PR description to use when creating or updating the PR from this file; '-' reads stdin to EOF
+      --pr-title string                PR title to use when creating or updating the PR (pr.title_format still applies)
+      --reviewer string                explicit reviewer harness (claude, codex, copilot, grok, opencode, pi), pinned independently of the primary agent
+      --reviewer-effort string         reviewer effort (defaults to agent_config for its harness)
+      --reviewer-model string          reviewer model (defaults to agent_config for its harness)
+      --skip string                    comma-separated pipeline steps to skip
+      --validation-generation string   opaque generation bound to --launch-nonce proof mode
+      --verification-plan string       capture a nonempty UTF-8 verification plan as separate run evidence (new runs only)
+      --wait duration                  maximum time to block driving this run before returning so the caller can reattach (default 8m0s)
+  -y, --yes axi answer                 auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires axi answer
