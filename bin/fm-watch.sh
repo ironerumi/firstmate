@@ -2514,6 +2514,20 @@ paused_recheck_silent() {  # <window> <statusf> <key> <declaration> <status-age>
   printf '%s' "$declaration" > "$marker"
 }
 
+# 0 when config/done-stale-silent says a finished worker's new stale pane hash
+# needs no wake: the task's latest status event is done and its steering inbox
+# holds no unhandled record, fire-and-forget included. An unread instruction
+# keeps the wake, and inbox_steer_check still owns its own stale reasons.
+done_stale_silent() {  # <task>
+  local task=$1 done_verb rec
+  [ -e "$CONFIG/done-stale-silent" ] || return 1
+  status_line_verb "$(last_status_line "$STATE/$task.status")" done_verb
+  [ "$done_verb" = "done" ] || return 1
+  for rec in "$(fm_task_inbox_dir "$STATE" "$task")"/*.msg; do
+    [ ! -e "$rec" ] || return 1
+  done
+}
+
 # Absorb a stale pane under a declared external-wait pause (paused:) or a
 # dead-agent captain-held transfer. Non-overdue waits re-surface every
 # PAUSE_RESURFACE_SECS; an overdue pause opens a keyed blocked decision and stays
@@ -4705,6 +4719,14 @@ EOF
               wedge_episode_end "$key" 0 1
               clear_write_tracking "$key"
               triage_log "absorbed stale (open captain call already surfaced for this status): $w"
+            elif done_stale_silent "$task"; then
+              # Opt-in: a worker that reported done and has no unread
+              # instruction has nothing new to say on another pane hash.
+              printf '%s' "$h" > "$sf"
+              # Pre-cap shape kept the count here (keep-count contract).
+              wedge_episode_end "$key" 0 1
+              clear_write_tracking "$key"
+              triage_log "absorbed stale (done with no unread instruction, config/done-stale-silent): $w"
             else
               stale_reason=$(stale_reason_naming_dialog "stale: $w" "$dialog")
               fm_wake_append stale "$w" "$stale_reason" || exit 1

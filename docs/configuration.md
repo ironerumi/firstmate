@@ -1128,6 +1128,18 @@ With the flag absent, every recheck wakes as before.
 The flag is a home-local supervision-noise preference and is not inherited by secondmate homes.
 `bin/fm-watch.sh`'s `handle_paused_stale` owns the exact condition.
 
+## Silent done stale panes (config/done-stale-silent)
+
+The optional local, gitignored `config/done-stale-silent` presence flag opts this home into a default-off quiet form of the watcher's stale handling for finished workers.
+With it present, a new stale pane hash queues no wake when the task's latest status event is `done:` and its steering inbox holds no unhandled message, so a finished worker idling while its PR waits on an outside reviewer, or a pane left as a bare shell by a machine restart, stops waking firstmate on every pane change.
+An unhandled steering message keeps the wake, and the steering-inbox doorbell and its own stale reasons are unchanged.
+A provably working crew and an open captain call keep their current handling, which runs first.
+The flag affects the foreground watcher only; away mode keeps today's stale hand-off.
+
+With the flag absent, the watcher spends no read for it and every new stale hash of a done worker wakes as before.
+The flag is a home-local supervision-noise preference and is not inherited by secondmate homes.
+`bin/fm-watch.sh`'s `done_stale_silent` owns the exact condition.
+
 ## Open-decision reminders (config/open-decision-reminders)
 
 The optional local, gitignored `config/open-decision-reminders` presence flag enables a default-off watcher backstop for unanswered keyed `needs-decision` and `blocked` records.

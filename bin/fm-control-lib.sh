@@ -507,6 +507,43 @@ fm_control_endpoint_absence_verdict() {  # <backend> <target> [meta]
   esac
 }
 
+# fm_control_agent_stop_proof: the ONE owner of whether a task's agent is
+# positively proven stopped, shared by `exit` (whose already-stopped and
+# endpoint-gone outcomes are exactly its two stopped verdicts) and by
+# bin/fm-park.sh, which parks a lane whose agent is already gone. It reads the
+# backend's recovery-grade classifier (fm_backend_agent_state) and routes a raw
+# state that fm_control_absence_recheck_applies accepts through
+# fm_control_endpoint_absence_verdict; it never reads rendered output.
+#
+# Prints "<verdict>\t<raw-state>\t<reason>" - always exactly two TABs, split
+# with parameter expansion because a TAB is IFS whitespace and `read` would
+# collapse an empty field. The verdicts:
+#   dead         - the endpoint is there and holds no agent: stopped.
+#   gone         - the endpoint is proven absent, and its agent with it: stopped.
+#   alive        - an agent is running in the endpoint.
+#   unclassified - the raw state is neither positive verdict nor one the
+#                  absence recheck can settle (ambiguous, unreadable, ...).
+#   unproven     - the absence recheck could not settle it; <reason> is the
+#                  concrete sentence a caller's refusal embeds.
+# Only dead and gone prove a stop; every other verdict must refuse a caller
+# that needs that proof.
+fm_control_agent_stop_proof() {  # <backend> <target> [meta]
+  local backend=${1-} target=${2-} meta=${3-} state absence
+  state=$(fm_backend_agent_state "$backend" "$target")
+  case "$state" in
+    dead|alive) printf '%s\t%s\t' "$state" "$state"; return 0 ;;
+  esac
+  if ! fm_control_absence_recheck_applies "$backend" "$state"; then
+    printf 'unclassified\t%s\t' "$state"
+    return 0
+  fi
+  absence=$(fm_control_endpoint_absence_verdict "$backend" "$target" "$meta")
+  case "${absence%%$'\t'*}" in
+    gone|dead|alive) printf '%s\t%s\t' "${absence%%$'\t'*}" "$state" ;;
+    *) printf 'unproven\t%s\t%s' "$state" "${absence#*$'\t'}" ;;
+  esac
+}
+
 # The per-task wiring artifacts a harness leaves behind, so a relaunch that
 # changes harness (or re-arms the same one with a fresh busy generation) can
 # clear the previous incarnation's wiring instead of leaving a stale hook
