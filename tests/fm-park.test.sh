@@ -1209,6 +1209,66 @@ test_tick_parks_clean_idle_lanes_only_when_opted_in() {
   pass "tick parks nothing without opt-in, reads nothing when opted out of cleanup too, never parks an unclean lane, and parks a clean idle one under config/park-on-review"
 }
 
+# Oracle: park-on-review has the same stopped-ready acceptance and unresolved
+# run refusal as manual park; tick must produce a durable park, not just pass
+# an idle-check stub. Lifecycle calls remain external-boundary fakes.
+test_tick_parks_stopped_ready_workers() {
+  local w out mode
+  for mode in missing stale-busy gone; do
+    w=$(make_stopped_world "auto-park-stopped-$mode")
+    : > "$w/config/park-on-review"
+    case "$mode" in
+      stale-busy)
+        printf 'v1 gen=gen1 seq=9 state=busy source=claude-hook event=UserPromptSubmit ts=%s\n' "$(date +%s)" > "$w/state/lane.busy-state"
+        ;;
+      gone) printf 'state: unknown · source: none · backend target gone: fm:fm-lane\n' > "$w/crew-state" ;;
+    esac
+    out=$(tick_and_report "$w" "auto-park-stopped-$mode")
+    case "$out" in "parked lane: PR $GH_URL clean at "*) ;; *) fail "auto-park-stopped-$mode: $out" ;; esac
+    [ -s "$w/state/lane.review-park" ] || fail "$mode: no durable park record"
+    [ "$(cat "$w/control.log")" = 'lane exit' ] || fail "$mode: expected exactly one control exit"
+  done
+  pass "tick parks a ready proven-stopped worker with missing or stale busy state and a gone endpoint"
+}
+
+test_tick_refuses_stopped_workers_with_unresolved_runs() {
+  local w out phase
+  for phase in selection pre-stop; do
+    w=$(make_stopped_world "auto-park-unresolved-$phase")
+    : > "$w/config/park-on-review"
+    if [ "$phase" = selection ]; then
+      printf 'state: unknown · source: run-step · run inventory unavailable; run id: validating-run\n' > "$w/crew-state"
+      if run_park "$w" idle-check lane > "$w/idle.out" 2>&1; then
+        fail "unresolved run passed automatic readiness"
+      fi
+      out=$(run_park "$w" tick 2>&1) || fail "unresolved tick failed: $out"
+      [ -z "$out" ] || fail "unresolved selection printed: $out"
+      ! compgen -G "$w/state/.review-park-report-*" >/dev/null || fail "unresolved selection started a park action"
+      [ ! -d "$w/state/.review-park-lane.lock" ] || fail "unresolved selection started a lane action"
+    else
+      # The tick selects a ready stopped worker, then its run becomes unresolved
+      # during the detached park's forge read, after the initial preflight.
+      printf 'printf "state: unknown · source: run-step · run inventory unavailable; run id: validating-run\\n" > "%s/crew-state"\n' "$w" > "$w/gh.2.sh"
+      cat > "$w/fakebin/fm-crew-state.sh" <<SH
+#!/usr/bin/env bash
+cat "$w/crew-state"
+if grep -q 'source: run-step' "$w/crew-state"; then : > "$w/unresolved-read"; fi
+SH
+      out=$(run_park "$w" tick 2>&1) || fail "pre-stop tick failed: $out"
+      [ -z "$out" ] || fail "pre-stop starting tick printed: $out"
+      for _ in $(seq 1 200); do
+        if [ -e "$w/unresolved-read" ] && [ ! -d "$w/state/.review-park-lane.lock" ]; then break; fi
+        sleep 0.1
+      done
+      [ -e "$w/unresolved-read" ] && [ ! -d "$w/state/.review-park-lane.lock" ] || fail "pre-stop action did not finish its unresolved readiness check"
+      ! compgen -G "$w/state/.review-park-report-*" >/dev/null || fail "unresolved pre-stop reported a park"
+    fi
+    [ ! -e "$w/control.log" ] || fail "$phase: unresolved run stopped the agent"
+    [ ! -e "$w/state/lane.review-park" ] || fail "$phase: unresolved run left a park record"
+  done
+  pass "tick refuses unresolved run inventory during selection and final pre-stop readiness"
+}
+
 test_land_requires_opt_in_but_always_cleans_parked() {
   local w out rc
   w=$(make_world land-off "$GH_URL")
@@ -1629,6 +1689,11 @@ test_label_parked_lane_relaunches_on_review_activity_only() {
   pass "a lane parked on a label wait stays parked while only the label is awaited, and relaunches on a new comment, a red suite once the label is on, or another failing check"
 }
 
+if [ -n "${FM_TEST_ONLY:-}" ]; then
+  "$FM_TEST_ONLY"
+  exit 0
+fi
+
 fm_test_run \
   test_github_gate_clean_and_each_unclean_condition \
   test_github_gate_uses_merge_guard_check_supersession \
@@ -1667,6 +1732,8 @@ fm_test_run \
   test_failed_relaunch_keeps_record_and_stops_retrying \
   test_closed_pr_is_reported_once \
   test_tick_parks_clean_idle_lanes_only_when_opted_in \
+  test_tick_parks_stopped_ready_workers \
+  test_tick_refuses_stopped_workers_with_unresolved_runs \
   test_land_requires_opt_in_but_always_cleans_parked \
   test_land_queue_fails_when_cleanup_request_cannot_be_written \
   test_land_report_keeps_lost_pool_slot_details \
