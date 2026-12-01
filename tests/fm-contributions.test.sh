@@ -509,6 +509,50 @@ test_missing_lane_remains_missing() {
   pass 'an absent check lane remains missing across repeated observations'
 }
 
+test_shared_owners_preserve_missing_lanes() {
+  local home late out
+  for late in a z; do
+    home=$(new_home "shared-lanes-$late")
+    forge_home "$home"
+    mutate_record "$home" delivery '.records[0].observation.checks += [{name:"extra",id:2,status:"completed",conclusion:"success",started_at:"2026-09-16T07:59:00Z"}]'
+    with_home "$home" "$ROOT/bin/fm-contributions.sh" enroll "$late" https://github.com/o/r/pull/8 >/dev/null \
+      || fail 'could not enroll a late owner'
+    with_home "$home" "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail 'shared-lane poll failed'
+    jq -e --arg at "$NOW" '.records[0].checked_at == $at
+      and .records[0].observation.absent_checks == []' "$home/data/$late/contributions.json" >/dev/null \
+      || fail 'late owner did not receive the current observation without old lane history'
+    jq -e --arg at "$NOW" '.records[0].checked_at == $at
+      and .records[0].observation.absent_checks == ["extra"]' "$home/data/delivery/contributions.json" >/dev/null \
+      || fail 'original owner did not retain its lane history at the shared timestamp'
+    with_home "$home" "$ROOT/bin/fm-fleet-snapshot.sh" --contribution-input > "$home/input.json" \
+      || fail 'shared-lane input failed'
+    out=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" snapshot "$home/input.json" --all) \
+      || fail 'shared-lane projection failed'
+    printf '%s' "$out" | jq -e '.known == 1 and .checked == 1
+      and .counts == {captain:0,fleet:1,maintainer:0} and .missing_verdicts == 1
+      and .rows[0].missing_verdicts == 1 and .rows[0].distinct_checks == 1' >/dev/null \
+      || fail "coalescing erased a missing lane for late owner $late: $out"
+    bearings "$home" | jq -e '.contributions.counts.fleet == 1
+      and .contributions.missing_verdicts == 1' >/dev/null \
+      || fail 'Bearings lost the shared missing lane'
+    with_home "$home" "$ROOT/bin/fm-contributions.sh" verdict delivery https://github.com/o/r/pull/8 "$HEAD_A" \
+      https://github.com/o/r/pull/8#issuecomment-1 maintainer 'Maintainer will run the extra lane' >/dev/null \
+      || fail 'could not record shared-lane responsibility'
+    bearings "$home" | jq -e '.contributions.counts.maintainer == 1
+      and .contributions.counts.fleet == 0 and .contributions.missing_verdicts == 1' >/dev/null \
+      || fail 'missing lane overrode a current verdict or disappeared behind it'
+    mutate_record "$home" delivery '.records[0].verdict=null | .records[0].checked_at="2026-09-16T07:59:00Z"'
+    mutate_record "$home" "$late" '.records[0].observation.checks += [{name:"extra",id:3,status:"completed",conclusion:"success",started_at:"2026-09-16T08:00:00Z"}]'
+    out=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" snapshot "$home/input.json" --all) \
+      || fail 'restored-lane projection failed'
+    printf '%s' "$out" | jq -e '.checked == 1 and .counts.maintainer == 1
+      and .counts.fleet == 0 and .missing_verdicts == 0
+      and .rows[0].distinct_checks == 2' >/dev/null \
+      || fail "a restored current lane stayed missing: $out"
+  done
+  pass 'shared owners retain missing lanes independently of owner order and clear them when reported again'
+}
+
 test_partial_freshness_keeps_measured_rows() {
   local home
   home=$(new_home mixed-age)
@@ -2538,7 +2582,7 @@ test_arm_plumbs_the_reply_age_into_the_check_shim() {
 }
 
 failures=0
-for test_name in test_current_verdict_owns_readiness test_verdict_coverage_and_triage test_shared_url_uses_latest_observation test_shared_url_keeps_measured_coverage test_task_lifecycle_owns_contribution test_actor_coverage test_settled_history_leaves_the_projection test_stale_verdict test_unchecked_is_not_silence test_newest_check_has_no_verdict test_comment_wake test_review_wake test_inline_wake test_review_bot_inline_wake test_review_bot_watching_is_opt_in test_review_bot_allowlist_is_configurable test_ready_issue_wake test_fresh_issue_requires_maintainer test_missing_lane_remains_missing test_partial_freshness_keeps_measured_rows test_malformed_record_cannot_prove_silence test_issue_timeline_and_exact_ack test_verdict_retains_judged_head test_verdict_actor_values_are_discoverable test_observed_replacement_refreshes_verdict test_unobserved_head_leaves_verdict_unknown test_away_yolo_is_fleet_work test_away_yolo_cross_home_is_fleet_work test_retired_and_unsupported_coverage test_unsupported_forge_is_not_fleet_work test_held_unsupported_forge_is_not_captain_work test_unsupported_poll_is_silent_and_clears_legacy_errors test_legacy_cleanup_preserves_supported_failure test_shared_contribution_signal_wakes_once test_watcher_keeps_diagnostics_separate_from_contribution_wakes test_expired_child_unsupported_forge_stays_unmeasured test_expired_child_coverage_is_not_fleet_work test_watcher_surfaces_new_contribution_once test_home_summary_coverage test_unreadable_pending_is_not_empty test_record_task_identity_matches_dirname_basename test_read_only_views_create_no_state test_budget_refusal_between_calls test_budget_bounded_call_timeout test_genuine_failure_near_deadline_is_unavailable test_http_500_once_retries_without_waking test_http_500_twice_records_the_failed_read test_http_404_is_not_retried test_real_gh_errors_drive_retry_and_summary test_next_url_does_not_inherit_a_forge_diagnostic test_shared_url_observed_once test_shared_owner_age_only_does_not_hide_measured_state test_terminal_contribution_settles test_late_owner_inherits_terminal_observation test_interrupted_multi_owner_poll_settles_every_owner test_done_task_open_pr_still_observed test_many_settled_records_keep_the_poll_inside_the_check_bound test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_bound test_record_without_trailing_newline_does_not_join_its_neighbour test_records_beyond_one_read_batch_are_all_read test_one_poll_observes_a_parallel_wave test_rotation_window_tracks_live_urls test_age_is_not_owed_fleet_work test_covered_issues_preserve_rotation_expiry test_fix_pr_carries_ready_issue test_poll_records_fix_links test_three_second_pr_reads_complete_fresh_in_one_cycle test_slow_read_deadline_kill_is_budget_refusal test_unmeasured_url_does_not_starve_the_tail test_budget_is_cut_down_to_the_watcher_check_bound test_fifo_read_budget_keeps_prior_record test_held_observation_lock_skips_quietly_and_wakes_when_persistent test_arm_plumbs_a_configured_budget_into_the_check_shim test_unavailable_forge_records_error_and_wakes_once_per_episode test_late_owner_keeps_failure_episode_suppressed test_retire_ends_observation_of_a_gone_contribution test_late_owner_of_a_retired_final_contribution_is_not_retired test_retire_is_idempotent_and_refuses_unknown_pairs test_unanswered_thread_is_raised_again_under_hold test_resolved_thread_is_answered test_reply_rules test_reply_age_is_configurable_and_validated test_closed_pull_request_drops_its_threads test_unanswered_reraise_is_off_unless_configured test_arm_plumbs_the_reply_age_into_the_check_shim test_many_reviews_stay_readable; do
+for test_name in test_current_verdict_owns_readiness test_verdict_coverage_and_triage test_shared_url_uses_latest_observation test_shared_url_keeps_measured_coverage test_task_lifecycle_owns_contribution test_actor_coverage test_settled_history_leaves_the_projection test_stale_verdict test_unchecked_is_not_silence test_newest_check_has_no_verdict test_comment_wake test_review_wake test_inline_wake test_review_bot_inline_wake test_review_bot_watching_is_opt_in test_review_bot_allowlist_is_configurable test_ready_issue_wake test_fresh_issue_requires_maintainer test_missing_lane_remains_missing test_shared_owners_preserve_missing_lanes test_partial_freshness_keeps_measured_rows test_malformed_record_cannot_prove_silence test_issue_timeline_and_exact_ack test_verdict_retains_judged_head test_verdict_actor_values_are_discoverable test_observed_replacement_refreshes_verdict test_unobserved_head_leaves_verdict_unknown test_away_yolo_is_fleet_work test_away_yolo_cross_home_is_fleet_work test_retired_and_unsupported_coverage test_unsupported_forge_is_not_fleet_work test_held_unsupported_forge_is_not_captain_work test_unsupported_poll_is_silent_and_clears_legacy_errors test_legacy_cleanup_preserves_supported_failure test_shared_contribution_signal_wakes_once test_watcher_keeps_diagnostics_separate_from_contribution_wakes test_expired_child_unsupported_forge_stays_unmeasured test_expired_child_coverage_is_not_fleet_work test_watcher_surfaces_new_contribution_once test_home_summary_coverage test_unreadable_pending_is_not_empty test_record_task_identity_matches_dirname_basename test_read_only_views_create_no_state test_budget_refusal_between_calls test_budget_bounded_call_timeout test_genuine_failure_near_deadline_is_unavailable test_http_500_once_retries_without_waking test_http_500_twice_records_the_failed_read test_http_404_is_not_retried test_real_gh_errors_drive_retry_and_summary test_next_url_does_not_inherit_a_forge_diagnostic test_shared_url_observed_once test_shared_owner_age_only_does_not_hide_measured_state test_terminal_contribution_settles test_late_owner_inherits_terminal_observation test_interrupted_multi_owner_poll_settles_every_owner test_done_task_open_pr_still_observed test_many_settled_records_keep_the_poll_inside_the_check_bound test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_bound test_record_without_trailing_newline_does_not_join_its_neighbour test_records_beyond_one_read_batch_are_all_read test_one_poll_observes_a_parallel_wave test_rotation_window_tracks_live_urls test_age_is_not_owed_fleet_work test_covered_issues_preserve_rotation_expiry test_fix_pr_carries_ready_issue test_poll_records_fix_links test_three_second_pr_reads_complete_fresh_in_one_cycle test_slow_read_deadline_kill_is_budget_refusal test_unmeasured_url_does_not_starve_the_tail test_budget_is_cut_down_to_the_watcher_check_bound test_fifo_read_budget_keeps_prior_record test_held_observation_lock_skips_quietly_and_wakes_when_persistent test_arm_plumbs_a_configured_budget_into_the_check_shim test_unavailable_forge_records_error_and_wakes_once_per_episode test_late_owner_keeps_failure_episode_suppressed test_retire_ends_observation_of_a_gone_contribution test_late_owner_of_a_retired_final_contribution_is_not_retired test_retire_is_idempotent_and_refuses_unknown_pairs test_unanswered_thread_is_raised_again_under_hold test_resolved_thread_is_answered test_reply_rules test_reply_age_is_configurable_and_validated test_closed_pull_request_drops_its_threads test_unanswered_reraise_is_off_unless_configured test_arm_plumbs_the_reply_age_into_the_check_shim test_many_reviews_stay_readable; do
   ( "$test_name" ) || failures=$((failures + 1))
 done
 [ "$failures" -eq 0 ] || fail "$failures contribution regressions"

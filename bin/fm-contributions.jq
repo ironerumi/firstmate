@@ -87,10 +87,15 @@ def projected($input; $saved; $now; $max_age):
           and (.observation.state | IN("open","merged")))
       | {pr:.url,fixes:(.observation.fixes // [])}] as $fix_prs
   | ([$saved[] | .task as $task | .records[]
-      | select(.error == null and .observation != null and .retired == null)
+      | select(.observation != null and .retired == null)
       | select({task:$task,url:.url} as $pair | $known | index($pair))]
       | group_by(.url)
-      | map(group_by(.checked_at // "") | last | first | {key:.url,value:.})
+      | map(. as $owners | map(select(.error == null))
+          | group_by(.checked_at // "") | last | first | select(. != null)
+          | .observation.absent_checks = (([$owners[].observation
+              | (.absent_checks // [])[], .checks[].name]
+              - [.observation.checks[].name]) | unique)
+          | {key:.url,value:.})
       | from_entries) as $observations
   | [$known[] as $k
     | ([$saved[] | select(.task == $k.task) | .records[] | select(.url == $k.url)] | first) as $record
