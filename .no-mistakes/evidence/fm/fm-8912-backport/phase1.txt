@@ -1,0 +1,17 @@
+Target: d82d439b79184465cee8a9d2febff903ae3fa7ba
+Phase 1 completed within 11 minutes.
+Discovery: bin/fm-test-run.sh --list --changed succeeded after removing an incidental timer file that the first invocation rejected as unmapped. No source changes.
+Serial runner: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 <path>
+PASS tests/fm-control.test.sh (179148 ms)
+PASS tests/fm-park.test.sh (286764 ms), including automatic stopped-worker parking and refusal of unresolved runs at selection and final pre-stop readiness.
+PASS tests/fm-watch-triage.test.sh with each FM_TEST_ONLY selector:
+ test_done_stale_silent_rearms_an_unchanged_pane (74718 ms): foreground/away/retained x inbox/status/flag, nine combinations.
+ test_done_stale_silent_absorbs_a_finished_worker (6109 ms)
+ test_done_stale_silent_off_still_wakes (2046 ms)
+ test_done_stale_silent_away_handoff (9537 ms)
+ test_done_stale_silent_retained_timer (10765 ms)
+ test_done_stale_silent_wakes_for_an_unread_instruction (3647 ms)
+ test_done_stale_silent_wakes_when_latest_status_is_not_done (2833 ms)
+Failures: none. Time bounds reached: none.
+These are executable regression tests with synthetic state and fake external backend/forge boundaries, not real-backend lifecycle evidence. They execute the actual Firstmate scripts but do not constitute live fleet or harness validation.
+Phase 2 omitted: targeted suites cover the changed logic; no additional lifecycle actions performed.
