@@ -2514,7 +2514,7 @@ paused_recheck_silent() {  # <window> <statusf> <key> <declaration> <status-age>
   printf '%s' "$declaration" > "$marker"
 }
 
-# 0 when config/done-stale-silent says a finished worker's new stale pane hash
+# 0 when config/done-stale-silent says a finished worker's stale pane hash
 # needs no wake: the task's latest status event is done and its steering inbox
 # holds no unhandled record, fire-and-forget included. An unread instruction
 # keeps the wake, and inbox_steer_check still owns its own stale reasons.
@@ -4656,7 +4656,14 @@ EOF
     # content cannot suppress stale detection. Read once per window per poll and
     # reused below so a busy verdict is consistent within one cycle.
     if window_is_busy "$w" "$tail40"; then busy_now=0; else busy_now=1; fi
-    if [ "$h" = "$prev" ]; then
+    if done_stale_silent "$task"; then
+      printf '%s' "$h" > "$hf"
+      echo 0 > "$cf"
+      printf '%s' "$h" > "$sf"
+      wedge_episode_end "$key" 0 1
+      clear_write_tracking "$key"
+      triage_log "absorbed stale (done with no unread instruction, config/done-stale-silent): $w"
+    elif [ "$h" = "$prev" ]; then
       n=$(( $(cat "$cf" 2>/dev/null || echo 0) + 1 ))
       echo "$n" > "$cf"
       if [ "$n" -ge 2 ] && [ "$busy_now" -ne 0 ]; then
@@ -4719,14 +4726,6 @@ EOF
               wedge_episode_end "$key" 0 1
               clear_write_tracking "$key"
               triage_log "absorbed stale (open captain call already surfaced for this status): $w"
-            elif done_stale_silent "$task"; then
-              # Opt-in: a worker that reported done and has no unread
-              # instruction has nothing new to say on another pane hash.
-              printf '%s' "$h" > "$sf"
-              # Pre-cap shape kept the count here (keep-count contract).
-              wedge_episode_end "$key" 0 1
-              clear_write_tracking "$key"
-              triage_log "absorbed stale (done with no unread instruction, config/done-stale-silent): $w"
             else
               stale_reason=$(stale_reason_naming_dialog "stale: $w" "$dialog")
               fm_wake_append stale "$w" "$stale_reason" || exit 1

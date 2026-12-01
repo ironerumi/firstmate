@@ -2269,7 +2269,7 @@ done_stale_watch() {  # <dir>
   PATH="$dir/fakebin:$PATH" FM_FAKE_TMUX_WINDOW=test:fm-done FM_FAKE_TMUX_CAPTURE="$dir/pane.txt" \
     FM_FAKE_CREW_STATE='state: unknown · source: none · backend target gone' \
     FM_STATE_OVERRIDE="$dir/state" FM_CONFIG_OVERRIDE="$dir/config" FM_CREW_STATE_BIN="$dir/fakebin/fm-crew-state.sh" \
-    FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 "$WATCH" > "$dir/watch.out" 2>&1 &
+    FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 "$WATCH" > "$dir/watch.out" 2>&1 &
   DONE_STALE_PID=$!
 }
 
@@ -2307,6 +2307,59 @@ test_done_stale_silent_wakes_for_an_unread_instruction() {
   grep -Fx 'stale: test:fm-done' "$dir/watch.out" >/dev/null || fail "the unread-instruction stale wake was not printed: $(cat "$dir/watch.out")"
   [ -e "$dir/state/done.inbox/001.msg" ] || fail "the unread instruction was consumed"
   pass "with done-stale-silent on, a done worker with an unhandled steering message still wakes"
+}
+
+done_stale_sibling_case() {
+  local route=$1 mode=$2 dir state key flag=on inbox=empty
+  [ "$mode" != off ] || flag=off
+  [ "$mode" != unread ] || inbox=unread
+  dir=$(done_stale_case "done-silent-$route-$mode" "$flag" 'done [at=1]: PR awaiting external review' "$inbox")
+  state="$dir/state"
+  key=$(watch_window_key test:fm-done)
+  case "$route" in
+    away) date +%s > "$state/.afk" ;;
+    retained)
+      cp "$state/.hash-$key" "$state/.stale-$key"
+      echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+      printf '2\n' > "$state/.wedge-escalations-$key"
+      ;;
+  esac
+  done_stale_watch "$dir"
+  if [ "$mode" = on ]; then
+    if ! wait_poll_cycle "$state" "$DONE_STALE_PID" || ! wait_poll_cycle "$state" "$DONE_STALE_PID"; then
+      reap "$DONE_STALE_PID"; fail "$route done pane bypassed silent handling: $(cat "$dir/watch.out")"
+    fi
+    reap "$DONE_STALE_PID"
+    [ ! -s "$state/.wake-queue" ] || fail "$route done pane queued a wake"
+    [ "$(cat "$state/.stale-$key")" = "$(cat "$state/.hash-$key")" ] || fail "$route did not advance the stale suppressor"
+    [ ! -e "$state/.stale-since-$key" ] || fail "$route retained its wedge timer"
+    [ ! -e "$state/.wedge-permanent-$key" ] || fail "$route escalated to a permanent wedge"
+    [ "$(cat "$state/.wedge-escalations-$key" 2>/dev/null || echo 0)" -le 2 ] || fail "$route escalated its wedge episode"
+  else
+    wait_for_exit "$DONE_STALE_PID" 100 || { reap "$DONE_STALE_PID"; fail "$route $mode did not wake"; }
+    grep -F 'stale: test:fm-done' "$dir/watch.out" >/dev/null || fail "$route $mode did not print a stale wake"
+    [ -s "$state/.wake-queue" ] || fail "$route $mode did not queue its wake"
+    if [ "$route" = retained ]; then
+      grep -F 'possible wedge' "$dir/watch.out" >/dev/null || fail "$route $mode did not preserve wedge escalation"
+    fi
+    [ "$mode" != unread ] || [ -e "$state/done.inbox/001.msg" ] || fail "$route consumed the unread instruction"
+  fi
+}
+
+test_done_stale_silent_away_handoff() {
+  local mode
+  for mode in on off unread; do
+    done_stale_sibling_case away "$mode"
+  done
+  pass "away done panes stay quiet only with the flag enabled and inbox empty"
+}
+
+test_done_stale_silent_retained_timer() {
+  local mode
+  for mode in on off unread; do
+    done_stale_sibling_case retained "$mode"
+  done
+  pass "retained done timers cannot wedge-escalate unless the flag is off or inbox unread"
 }
 
 test_done_stale_silent_wakes_when_latest_status_is_not_done() {
@@ -5592,6 +5645,8 @@ fm_test_run \
   test_terminal_stale_surfaced \
   test_done_stale_silent_absorbs_a_finished_worker \
   test_done_stale_silent_off_still_wakes \
+  test_done_stale_silent_away_handoff \
+  test_done_stale_silent_retained_timer \
   test_done_stale_silent_wakes_for_an_unread_instruction \
   test_done_stale_silent_wakes_when_latest_status_is_not_done \
   test_stale_terminal_status_overridden_by_active_run \
