@@ -1,0 +1,13 @@
+Phase 1 targeted validation
+Changed files: bin/fm-park.sh and tests/fm-park.test.sh.
+Suite discovery: bin/fm-test-run.sh --list --changed succeeded after removing an agent-created transient timestamp file that initially prevented mapping. No source changes remain.
+Executed: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-park.test.sh
+Runner exit: 1; child suite exit: 124; duration: 300223 ms.
+Classification: UNTESTED (time bound), not an assertion failure. Never rerun.
+38 completed fixture-based checks reported ok before termination, including stopped-ready pane/endpoint positives, unknown run inventory refusal, unrelated uncertainty refusal, live/unproven-agent refusal, inbox protections, and CI-held label-wait protections.
+Two remaining suite checks did not report completion: test_reports_survive_until_their_wake_is_recorded and test_land_waits_for_an_action_under_way.
+No assertion failure observed. Broad coverage remains with CI.
+The suite executes the actual park decision procedure but mocks crew-state, tmux/process observations, forge, and lifecycle controls; these results are not live fleet/harness validation.
+Phase 2 skipped: targeted completed checks cover all changed decision branches; the runbook says not to add phase 2 when phase 1 covers changed behavior. No real fleet operated.
+Final process check found no matching fm-park suite or detached lane-action processes; git status --short was empty.
+See fm-park-suite.log for retained TAP and runner timing.

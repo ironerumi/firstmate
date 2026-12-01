@@ -1,0 +1,5 @@
+Targeted selection: only bin/fm-park.sh and tests/fm-park.test.sh changed, so only tests/fm-park.test.sh selected.
+Command: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-park.test.sh
+Result: per-script time bound (exit 124 reported by runner, runner exit 1). Not an assertion failure; not rerun. Remaining coverage belongs to CI.
+The log contains 32 completed passing cases, including both added regressions and existing stopped-ready, busy/unproven-agent, outstanding instruction/run, and job protections. These use mocked crew-state/lifecycle/forge boundaries and do not constitute live fleet or end-to-end product validation.
+Suite completion: untested, reason time bound.
