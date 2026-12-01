@@ -89,25 +89,40 @@ def projected($input; $saved; $now; $max_age):
       | select(.kind == "pr" and .retired == null and .error == null
           and (.observation.state | IN("open","merged")))
       | {pr:.url,fixes:(.observation.fixes // [])}] as $fix_prs
+  | ([$saved[] | .task as $task | .records[]
+      | select(.observation != null and .retired == null)
+      | select({task:$task,url:.url} as $pair | $known | index($pair))]
+      | group_by(.url)
+      | map(. as $owners | map(select(.error == null))
+          | group_by(.checked_at // "") | last | first | select(. != null)
+          | .observation.absent_checks = (([$owners[].observation
+              | (.absent_checks // [])[], .checks[].name]
+              - [.observation.checks[].name]) | unique)
+          | {key:.url,value:.})
+      | from_entries) as $observations
   | [$known[] as $k
     | ([$saved[] | select(.task == $k.task) | .records[] | select(.url == $k.url)] | first) as $record
     | ([$input.backlog.records[]? | select(.structured and
          (.id == $k.task or ((.links // []) | index($k.url)) != null))
          | select(.hold_bucket == "live")] | first) as $hold
+    | ([$input.backlog.records[]? | select(.structured and .id == $k.task
+         and (.state | IN("queued","in_flight")))] | first) as $active
     | ([$input.tasks[]? | select(.id == $k.task and .pr.url == $k.url)
        | {head:(.pr.head | select(. != null and . != "")), merge_authority:(.merge_authority // "unknown")}] | first) as $task
     | ($task.head // null) as $recorded_head
     | ($task.merge_authority // "unknown") as $merge_authority
-    | ($record.observation // {}) as $o
-    | (if $record.error == null and $record.observation != null and ($o.head | sha) then $o.head else null end) as $observed_head
-    | (($record.checked_at // "") | try fromdateiso8601 catch null) as $checked
+    | ($observations[$k.url] // $record) as $evidence
+    | ($evidence.observation // {}) as $o
+    | ($record.kind // ($k.url | contribution_kind)) as $kind
+    | (if $evidence.error == null and $evidence.observation != null and ($o.head | sha) then $o.head else null end) as $observed_head
+    | (($evidence.checked_at // "") | try fromdateiso8601 catch null) as $checked
     | (($checked != null and ($now - $checked) >= 0 and ($now - $checked) <= $coverage_age)
-       and (if $record.kind == "pr" then $observed_head != null
-            else $record.error == null and $record.observation != null end)
+       and (if $kind == "pr" then $observed_head != null
+            else $evidence.error == null and $evidence.observation != null end)
        and ($k.url | supported_url)) as $fresh
     | (($checked != null and ($now - $checked) >= 0 and ($now - $checked) <= $max_age)
-       and (if $record.kind == "pr" then $observed_head != null
-            else $record.error == null and $record.observation != null end)
+       and (if $kind == "pr" then $observed_head != null
+            else $evidence.error == null and $evidence.observation != null end)
        and ($k.url | supported_url)) as $evidence_fresh
     | ([$fix_prs[] | select(any(.fixes[]; . == $k.url)) | .pr] | first) as $fix_pr
     | (($o.checks // []) | latest_checks) as $checks
@@ -125,19 +140,24 @@ def projected($input; $saved; $now; $max_age):
          {actor:"unmeasured",reason:"unsupported forge; coverage is unmeasured"}
        # A terminal observation still here carries an error, so it is not settled.
        elif $o.state == "merged" or $o.state == "closed" then
-         {actor:"fleet",reason:"terminal observation needs refresh"}
-       elif $hold != null then {actor:"captain",reason:$hold.hold_reason,hold:$hold.id}
-       elif $record.error != null then {actor:"fleet",reason:$record.error}
-       elif $stale then {actor:"fleet",reason:"STALE maintainer verdict; reassess the current head"}
-       # Observation age is a coverage gap the rotation refreshes, never owed fleet
-       # work; a durable pending signal still needs triage at any age.
-       elif ($fresh | not) and ($record.pending // [] | length) == 0 then
-         {actor:"not_recently_checked",reason:"contribution not recently checked"}
-       elif ($record.pending | length) > 0 then {actor:"fleet",reason:(if all($record.pending[]; .review_bot == true)
+         {actor:"fleet",reason:"terminal observation needs refresh",priority:1}
+       elif $hold != null then {actor:"captain",reason:$hold.hold_reason,hold:$hold.id,priority:0}
+       elif $record.error != null then {actor:"fleet",reason:$record.error,priority:1}
+       elif $stale then {actor:"fleet",reason:"STALE maintainer verdict; reassess the current head",priority:1}
+       elif ($record.pending | length) > 0 then {actor:"fleet",priority:1,reason:(if all($record.pending[]; .review_bot == true)
          then "incoming review-bot finding needs triage"
          elif any($record.pending[]; .outside_reply == true) then "incoming issue reply needs triage"
          else "incoming maintainer signal needs triage" end)}
-       elif $record.kind == "issue" then
+       # Same-head responsibility survives coverage expiry, not a failed read or
+       # an untriaged signal. Readiness is still projected independently below.
+       elif $verdict != null and $observed_head != null then
+         if $verdict.actor == "captain" then
+           {actor:"fleet",reason:"record the unresolved arbitration as a captain hold",priority:1}
+         else {actor:$verdict.actor,reason:$verdict.summary,priority:2} end
+       elif $active != null then {actor:"fleet",reason:("owning task is " + $active.state),priority:3}
+       elif ($fresh | not) then
+         {actor:"not_recently_checked",reason:"contribution not recently checked"}
+       elif $kind == "issue" then
          if $o.ready and $fix_pr != null then {actor:"nobody",reason:("ready-for-pr work is carried by fix PR " + $fix_pr)}
          elif $o.ready then {actor:"fleet",reason:"filed issue is ready-for-pr"}
          else {actor:"maintainer",reason:"awaiting issue triage"} end
@@ -149,25 +169,24 @@ def projected($input; $saved; $now; $max_age):
        elif ($checks | length) == 0 then {actor:"fleet",reason:"no reported checks; readiness unconfirmed"}
        elif ($pending | length) > 0 then {actor:"fleet",reason:"checks still running"}
        elif $o.review_decision == "CHANGES_REQUESTED" then {actor:"fleet",reason:"forge requests changes"}
-       elif $verdict != null and $verdict.actor == "fleet" then {actor:"fleet",reason:$verdict.summary}
-       elif $verdict != null and $verdict.actor == "captain" then
-         {actor:"fleet",reason:"record the unresolved arbitration as a captain hold"}
        elif $o.review_decision == "REVIEW_REQUIRED" then {actor:"maintainer",reason:"review required"}
        elif $o.can_merge == true and $merge_authority == "away" then
          {actor:"fleet",reason:"checks green; merge is authorized by delivery posture"}
        elif $o.can_merge == true then {actor:"captain",reason:"checks green; merge approval needed"}
        else {actor:"maintainer",reason:"delivery awaits the maintainer"} end) as $action
-    | $k + {kind:($record.kind // ($k.url | contribution_kind)),
-         checked_at:$record.checked_at,checked:$fresh,head:($observed_head // $recorded_head // $o.head),verdict:$verdict,reviews:$reviews,
+    | $k + {kind:$kind,
+         checked_at:$evidence.checked_at,checked:$fresh,head:($observed_head // $recorded_head // $o.head),verdict:$verdict,reviews:$reviews,
+         draft:$o.draft,mergeable:$o.mergeable,review_decision:$o.review_decision,
          distinct_checks:($checks | length),missing_verdicts:(($no_verdict | length) + (($o.absent_checks // []) | length)),
          pending_checks:($pending | length),failed_checks:($failed | length),
          stale_verdicts:((if $stale then 1 else 0 end) + ([$reviews[] | select(.freshness == "STALE")] | length)),
          signals:($record.pending // [])} + $action]
-  # Multiple filed tasks may own the same URL. Retain every owner but count a
-  # contribution once; any live arbitration wins over action-free duplicates.
+  # Keep every owner, count once: holds and triage beat explicit responsibility,
+  # which beats local lifecycle, then readiness/age-only duplicate rows.
   | group_by(.url)
-  | map(. as $owners | sort_by(if .actor == "captain" then 0 elif .actor == "fleet" then 1 elif .actor == "not_recently_checked" then 3 else 2 end) | first
-      | . + {tasks:($owners | map(.task) | unique)});
+  | map(. as $owners | sort_by([(.priority // 4),
+        (if .actor == "captain" then 0 elif .actor == "fleet" then 1 elif .actor == "not_recently_checked" then 3 else 2 end)]) | first
+      | del(.priority) | . + {tasks:($owners | map(.task) | unique)});
 def summary($all_rows; $errors; $max_age):
   ([$all_rows[] | select(.actor != "unmeasured")] | length) as $open
   | (((($open + 7) / 8 | floor) + 1) * 300) as $rotation_age
