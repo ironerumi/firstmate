@@ -71,8 +71,9 @@
 # that is not idle may still park when the control plane positively proves it
 # stopped (bin/fm-control-lib.sh fm_control_agent_stop_proof: no agent in the
 # endpoint, or the endpoint proven gone), as after a machine restart; a non-idle
-# agent without that proof still refuses. Crew state reads such a worker as
-# unknown, so its log's current declaration must then be done or paused. A worker
+# agent without that proof still refuses. Only crew state's no-run endpoint/pane
+# unknown fallback may use the log's current declaration, which must then be
+# done or paused; run-step uncertainty still refuses. A worker
 # whose current status declaration is done while its no-mistakes run is held
 # at the ci gate (crew state parked at ci, with no human decision outstanding)
 # has also finished at a ready report, but only when the gate is clean by a
@@ -323,11 +324,15 @@ agent_quiet() {  # <id>
   return 1
 }
 
-# A stopped agent's crew state reads unknown - fm-crew-state.sh will not trust
-# a status log over a dead endpoint - so its finished report is read from the
-# log's current declaration instead: done, or a declared paused wait.
+# Only the no-run endpoint/pane fallback may use a stopped agent's current
+# log declaration (done or a declared paused wait). An unknown run-step may
+# still own active validation, so it and every other uncertainty refuse.
 stopped_at_ready_report() {  # <id> <crew-line>
-  case "$2" in 'state: unknown '*) ;; *) return 1 ;; esac
+  case "$2" in
+    'state: unknown · source: pane · harness state unavailable ('* | \
+      'state: unknown · source: none · backend target gone: '*) ;;
+    *) return 1 ;;
+  esac
   # shellcheck disable=SC2016  # The inner script expands after bash -c receives positional args.
   bash -c '. "$1/fm-classify-lib.sh"
     case "$(status_line_verb "$(status_current_line "$2" ship)")" in
