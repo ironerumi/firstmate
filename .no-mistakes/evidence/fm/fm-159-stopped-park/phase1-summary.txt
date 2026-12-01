@@ -1,0 +1,9 @@
+Phase 1 targeted suites (serial, per-script timeout 300 seconds):
+PASS tests/fm-control.test.sh (117.946s)
+PASS tests/fm-control-relaunch.test.sh (291.302s)
+PASS tests/fm-park.test.sh (186.321s)
+UNTESTED tests/fm-watch-triage.test.sh: time bound; terminated at 300.103s before the added done-stale scenarios ran. This timeout is not an assertion failure and the suite will not be rerun; CI owns remaining coverage.
+No assertion-failing suite was observed.
+Phase 2 cannot start: phase 1 completed after the minute-12 start cutoff.
+Initial --list --changed invocation encountered a transient timestamp file with no mapping; removed that file and successfully repeated discovery before running suites.
+Full retained output: phase1.log
