@@ -62,6 +62,20 @@
 # triage its signal. Formal reviews carry GitHub's own commit_id. Neither kind
 # can grant merge authority. Captain-actor prose requires an existing live hold;
 # an eligible merge remains a captain call, never an automatic forge action.
+# Responsibility priority is live captain holds, failed observations / stale
+# judged heads / pending signals, then same-head prose verdicts, then the owning
+# task's queued or in-flight backlog lifecycle, then readiness and coverage age.
+# Across duplicate owners the same priority applies; head binding, readiness and
+# coverage use the latest error-free observation among non-retired owners by
+# checked_at, independently of the responsibility owner. Remembered check lanes
+# across those owners remain absent until reported by the selected observation.
+# A captain verdict without a live hold is fleet work to record that hold, never
+# an implicit captain call or merge grant.
+# A same-head verdict keeps its actor even outside the coverage window, while
+# checked and verdict freshness still disclose the expired observation. Queued
+# and in-flight owners count as fleet work without relying on an issue label.
+# PR rows retain draft, mergeable, review_decision and check counters as readiness
+# facts even when those facts do not decide the actor. None authorizes a merge.
 #
 # retire ends one task's observation of a contribution whose forge object can
 # never be read again, such as a PR in a deleted repository. It records retired
@@ -123,8 +137,9 @@
 # error.
 # API failure leaves error evidence; an expired or absent observation is not
 # silence. Projection counts a row with no error and no pending signal whose
-# observation expired or never happened as not_recently_checked rather than
-# owed fleet work, and it never counts as checked.
+# observation expired or never happened as not_recently_checked when no
+# same-head verdict or active owning task establishes responsibility. An expired
+# or absent observation never counts as checked.
 # The error and its unavailable line name the first failing step: a
 # read's label, exit status, budget seconds left and first line of its error
 # output (control characters dropped, at most 160 characters), or the
