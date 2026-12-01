@@ -1,0 +1,46 @@
+[
+  {
+    "case": "stopped-ready",
+    "ok": true
+  },
+  {
+    "case": "unread",
+    "ok": true
+  },
+  {
+    "case": "job-wait",
+    "ok": true
+  },
+  {
+    "case": "unfinished",
+    "ok": true
+  },
+  {
+    "case": "dirty",
+    "ok": true
+  },
+  {
+    "case": "checks-fail",
+    "ok": true
+  },
+  {
+    "case": "head-mismatch",
+    "ok": true
+  },
+  {
+    "case": "no-pr",
+    "ok": true
+  },
+  {
+    "case": "live-unproven",
+    "ok": true
+  },
+  {
+    "case": "missing-endpoint",
+    "ok": true
+  },
+  {
+    "case": "stale-busy",
+    "ok": true
+  }
+]

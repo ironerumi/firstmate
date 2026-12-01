@@ -1,0 +1,7 @@
+1..5
+ok - park accepts a finished worker whose agent is proven stopped, even over a stale busy record, and stops it through control exit
+ok - park accepts a ready stopped worker when crew state reports a gone endpoint
+ok - a live busy, live unrecorded, ambiguous, or unprovably absent agent still refuses to park without any lifecycle call
+ok - park refuses unresolved run or endpoint state despite a stopped agent and an old ready report
+ok - a stopped agent still refuses to park without a ready report, under a working run, or with an unread instruction
+FM_TEST_COMPLETE

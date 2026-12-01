@@ -1,0 +1,82 @@
+stopped-ready: PASS; exit=0
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+parked done: PR https://github.com/example/repo/pull/7 clean at 79cd2d2e32d1; agent stopped
+
+Persisted park record:
+pr=https://github.com/example/repo/pull/7
+head=79cd2d2e32d11b1a3aa5963783804ddb8bd6abea
+parked_at=1796122517
+slot_leased=no
+
+Status log:
+done [at=1]: synthetic PR ready for review
+paused [at=1796122518]: parked on review: PR https://github.com/example/repo/pull/7 clean at 79cd2d2e32d1; agent stopped, relaunches on review activity
+
+
+unread: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: an instruction is waiting in the steering inbox
+
+
+job-wait: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: the worker declared a wait for its own running job (paused [wait=job])
+
+
+unfinished: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: the worker has not finished at a ready report (state: unknown · source: pane · harness state unavailable (unknown missing))
+
+
+dirty: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: the local copy has uncommitted changes
+
+
+checks-fail: PASS; exit=3
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: CI is failure on head 79cd2d2e32d1 3
+
+
+head-mismatch: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: the local copy is at 79cd2d2e32d1, the PR head is 000000000000
+
+
+no-pr: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park done: no PR is recorded (pr=)
+
+
+Actual Claude endpoint command: 2.1.333
+
+live-unproven: PASS; exit=1
+crew state: state: unknown · source: pane · harness state unavailable (unknown missing)
+fm-park: refusing to park alive: the agent is not idle (unknown missing) and not proven stopped (alive)
+
+
+missing-endpoint: PASS; exit=1
+crew state: state: unknown · source: none · backend target gone: primary:fm-gone
+fm-park: refusing to park gone: the agent is not idle (unknown missing) and not proven stopped (unproven)
+
+
+stale-busy: PASS; exit=1
+crew state: state: working · source: pane · harness busy (claude-hook)
+fm-park: refusing to park done: the worker has not finished at a ready report (state: working · source: pane · harness busy (claude-hook))
+
+
+private tmux server teardown exit=0
+
+Real gh SDK requests to localhost HTTPS emulator:
+POST /api/graphql
+GET /api/v3/repos/example/repo/branches/main
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100
+POST /api/graphql
+GET /api/v3/repos/example/repo/branches/main
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100
+POST /api/graphql
+GET /api/v3/repos/example/repo/branches/main
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100
+POST /api/graphql
+GET /api/v3/repos/example/repo/branches/main
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100

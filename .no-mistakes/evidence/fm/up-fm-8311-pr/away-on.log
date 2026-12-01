@@ -1,0 +1,7 @@
+away/on: PASS; watcher exit=-15; stale queue rows=0; instruction retained=True
+Terminated: 15             sleep "$POLL"
+
+[2026-12-01T19:51:21+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
+[2026-12-01T19:51:22+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
+[2026-12-01T19:51:24+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
+

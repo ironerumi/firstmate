@@ -1,0 +1,5 @@
+foreground/notdone: PASS; watcher exit=0; stale queue rows=1; instruction retained=True
+stale: primary:fm-done
+
+
+1796122279	1	stale	primary:fm-done	stale: primary:fm-done

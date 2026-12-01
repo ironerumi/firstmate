@@ -1,0 +1,62 @@
+[
+  {
+    "route": "foreground",
+    "mode": "on",
+    "ok": true
+  },
+  {
+    "route": "foreground",
+    "mode": "off",
+    "ok": true
+  },
+  {
+    "route": "foreground",
+    "mode": "unread",
+    "ok": true
+  },
+  {
+    "route": "foreground",
+    "mode": "notdone",
+    "ok": true
+  },
+  {
+    "route": "away",
+    "mode": "on",
+    "ok": true
+  },
+  {
+    "route": "away",
+    "mode": "off",
+    "ok": true
+  },
+  {
+    "route": "away",
+    "mode": "unread",
+    "ok": true
+  },
+  {
+    "route": "retained",
+    "mode": "on",
+    "ok": true
+  },
+  {
+    "route": "retained",
+    "mode": "off",
+    "ok": true
+  },
+  {
+    "route": "retained",
+    "mode": "unread",
+    "ok": true
+  },
+  {
+    "route": "control",
+    "mode": "1",
+    "ok": true
+  },
+  {
+    "route": "control",
+    "mode": "2",
+    "ok": true
+  }
+]
