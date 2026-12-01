@@ -79,8 +79,8 @@
 # later get never hands the copy out and prune never removes it even if the
 # endpoint shell dies; bin/fm-teardown.sh's treehouse return releases it),
 # evaluates the gate again with --expect-head immediately before the stop,
-# acquires the same inbox-delivery lock as fm-send, checks once more that the
-# agent is idle or proven stopped and the inbox empty, writes
+# acquires the same inbox-delivery lock as fm-send, rechecks the ready-report
+# requirement as well as agent quietness and the empty inbox, writes
 # state/<id>.review-park marked pending=1, stops the agent with
 # bin/fm-control.sh exit (any surviving endpoint, branch, PR, task record, brief,
 # and copy all stay), rewrites the record without pending once the stop is confirmed, and
@@ -132,7 +132,8 @@
 #     with pr= and an armed merge poll gets one forge read:
 #     a close without merge is reported once (marker
 #     state/.review-park-closed-<id>), and with config/park-on-review a clean
-#     gate parks it.
+#     gate parks it only after the same ready-report and idle-or-proven-stopped
+#     checks used by manual park; unresolved run state still refuses.
 # Relaunch triggers on a parked lane: the head moved, checks failing (a label
 # wait the gate accepts is not failing), changes
 # requested, a merge conflict, any unresolved review thread, or any new
