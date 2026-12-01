@@ -302,7 +302,8 @@ agent_quiet() {  # <id>
 # still own active validation, so it and every other uncertainty refuse.
 stopped_at_ready_report() {  # <id> <crew-line>
   case "$2" in
-    'state: unknown · source: none · backend target gone: '*|'state: unknown · source: pane · harness state unavailable ('*')') ;;
+    'state: unknown · source: pane · harness state unavailable ('* | \
+      'state: unknown · source: none · backend target gone: '*) ;;
     *) return 1 ;;
   esac
   # shellcheck disable=SC2016  # The inner script expands after bash -c receives positional args.
