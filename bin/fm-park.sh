@@ -83,8 +83,8 @@
 # later get never hands the copy out and prune never removes it even if the
 # endpoint shell dies; bin/fm-teardown.sh's treehouse return releases it),
 # evaluates the gate again with --expect-head immediately before the stop,
-# acquires the same inbox-delivery lock as fm-send, checks once more that the
-# agent is idle or proven stopped, the inbox empty and no job wait declared, writes
+# acquires the same inbox-delivery lock as fm-send, rechecks the ready-report
+# requirement as well as agent quietness, the empty inbox and no declared job wait, writes
 # state/<id>.review-park marked pending=1, stops the agent with
 # bin/fm-control.sh exit (any surviving endpoint, branch, PR, task record, brief,
 # and copy all stay), rewrites the record without pending once the stop is confirmed, and
@@ -132,11 +132,12 @@
 #     collected with this tick's close lines;
 #   - each parked lane gets one forge read; a trigger relaunches it, a merge is
 #     left to the merge poll, and a close without merge is reported once;
-#   - with config/auto-land or config/park-on-review, each other idle ship lane
+#   - with config/auto-land or config/park-on-review, each other ship lane
 #     with pr= and an armed merge poll gets one forge read:
 #     a close without merge is reported once (marker
 #     state/.review-park-closed-<id>), and with config/park-on-review a clean
-#     gate parks it.
+#     gate parks it only after the same ready-report and idle-or-proven-stopped
+#     checks used by manual park; unresolved run state still refuses.
 # Relaunch triggers on a parked lane: the head moved, checks failing (a label
 # wait the gate accepts is not failing), changes
 # requested, a merge conflict, any unresolved review thread, or any new
@@ -340,6 +341,21 @@ stopped_at_ready_report() {  # <id> <crew-line>
     esac
     exit 1' \
     _ "$SCRIPT_DIR" "$STATE/$1.status" 2>/dev/null
+}
+
+# Shared by automatic selection and both pre-stop readiness checks.
+agent_ready() {  # <id>
+  local id=$1 secs crew
+  agent_quiet "$id" || return 1
+  secs=$(step_secs 60) || { echo "the tick ran out of time"; return 1; }
+  crew=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE fm_run_timed "$secs" "$CREW_STATE_BIN" "$id" 2>/dev/null | head -1 || true)
+  case "$crew" in
+    'state: done '*|'state: paused '*) ;;
+    *)
+      if ci_held_at_ready_report "$id" "$crew"; then echo ci-held; return 0; fi
+      if [ "$AGENT_QUIET" = stopped ] && stopped_at_ready_report "$id" "$crew"; then return 0; fi
+      echo "the worker has not finished at a ready report (${crew:-crew state unreadable})"; return 1 ;;
+  esac
 }
 
 task_id_ok() { [ -n "$1" ] && fm_pr_task_id_valid "$1"; }
@@ -671,7 +687,7 @@ ci_held_at_ready_report() {  # <id> <crew-line>
 # instruction waiting for it. Prints the first refusal and returns 1; prints
 # ci-held when the worker's ready report stands at a ci-held run.
 park_preflight() {  # <id>
-  local id=$1 meta kind pr wt crew secs backend
+  local id=$1 meta kind pr wt backend
   meta="$STATE/$id.meta"
   [ -f "$meta" ] || { echo "no task record"; return 1; }
   backend=$(fm_backend_of_meta "$meta")
@@ -692,16 +708,7 @@ park_preflight() {  # <id>
   wt=$(fm_meta_get "$meta" worktree)
   [ -n "$wt" ] && [ -d "$wt" ] || { echo "the local copy is missing"; return 1; }
   [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || { echo "the local copy has uncommitted changes"; return 1; }
-  agent_quiet "$id" || return 1
-  secs=$(step_secs 60) || { echo "the tick ran out of time"; return 1; }
-  crew=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE fm_run_timed "$secs" "$CREW_STATE_BIN" "$id" 2>/dev/null | head -1 || true)
-  case "$crew" in
-    'state: done '*|'state: paused '*) ;;
-    *)
-      if ci_held_at_ready_report "$id" "$crew"; then echo ci-held; return 0; fi
-      if [ "$AGENT_QUIET" = stopped ] && stopped_at_ready_report "$id" "$crew"; then return 0; fi
-      echo "the worker has not finished at a ready report (${crew:-crew state unreadable})"; return 1 ;;
-  esac
+  agent_ready "$id"
 }
 
 # Durable Treehouse lease for a pool slot; prints yes when taken, no when the
@@ -777,7 +784,7 @@ cmd_park() {
   LOCKS_HELD="$LOCKS_HELD $inbox_lock"
   # fm-send takes the same lock before writing, so no new instruction can
   # land between this inbox check and the stop.
-  if ! why=$(agent_quiet "$id"); then
+  if ! why=$(agent_ready "$id"); then
     die "refusing to park $id: $why"
   fi
   # Written before the stop and marked pending, so a park that dies after the
@@ -1070,7 +1077,7 @@ cmd_list() {
 }
 
 case "${1:-}" in
-  idle-check) shift; agent_idle "${1:?}" ;;
+  idle-check) shift; agent_ready "${1:?}" ;;
   -h|--help) usage ;;
   gate) shift; cmd_gate "$@" ;;
   park) shift; cmd_park "$@" ;;
