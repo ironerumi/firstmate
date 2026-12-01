@@ -1,0 +1,14 @@
+Phase 1 targeted validation
+Command: bash bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300 tests/fm-contributions.test.sh
+Suite disposition: UNTESTED (time bound), terminated at 300 seconds, runner reports child exit 124 and aggregate exit 1. Not an assertion failure; not rerun.
+Completed changed-behavior end-to-end checks:
+- Same-head maintainer verdict wins across nine readiness variants and duplicate owners; readiness remains visible and Bearings totals agree.
+- Coverage expiration remains separate from ownership; stale heads, errors, pending signals, and captain holds retain guards.
+- Interrupted duplicate-owner updates use the newer head for maintainer/nobody verdict binding and readiness.
+- Measured PR/issue coverage survives an unobserved duplicate with queued/in-flight lifecycle, pending signal, error, or captain hold.
+- Queued/in-flight issue tasks count as fleet work without a ready label; completed tasks fall back to maintainer, and holds win.
+- Polling preserves missing check-lane history across duplicate owners regardless of owner ordering; verdict ownership does not erase readiness and a reappearing lane clears the gap.
+These checks execute actual contribution-input, contributions snapshot/poll/verdict/enroll, and Bearings commands against disposable synthetic homes. Forge reads are externally stubbed: this proves local projection behavior, not live hosted-forge operation.
+No assertion failures were reported before timeout. A jq diagnostic appeared in an unrelated shared-URL test that nevertheless reported success; no pass is inferred from that diagnostic.
+Unfinished suite tail: untested, time bound; CI owns completion. No further suites selected: only contributions test changed and the changed shell script maps to that same suite. The listed Bearings consumers were already exercised by the contributions suite. Phase 2 skipped because all changed behaviors were covered in completed checks. No lint or static analysis run. No tracked changes made.
+Discovery: the first --list --changed attempt refused a transient local timer file; it was removed immediately and the repeated discovery succeeded.
