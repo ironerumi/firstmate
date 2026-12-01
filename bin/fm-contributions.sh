@@ -64,9 +64,10 @@
 # Responsibility priority is live captain holds, failed observations / stale
 # judged heads / pending signals, then same-head prose verdicts, then the owning
 # task's queued or in-flight backlog lifecycle, then readiness and coverage age.
-# Across duplicate owners the same priority applies; one explicit verdict beats
-# another owner's readiness-only row. A captain verdict without a live hold is
-# fleet work to record that hold, never an implicit captain call or merge grant.
+# Across duplicate owners the same priority applies; head binding, readiness and
+# coverage use the latest error-free observation among non-retired owners by
+# checked_at, independently of the responsibility owner. A captain verdict without
+# a live hold is fleet work to record that hold, never an implicit captain call or merge grant.
 # A same-head verdict keeps its actor even outside the coverage window, while
 # checked and verdict freshness still disclose the expired observation. Queued
 # and in-flight owners count as fleet work without relying on an issue label.

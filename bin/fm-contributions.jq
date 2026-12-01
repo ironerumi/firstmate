@@ -86,6 +86,12 @@ def projected($input; $saved; $now; $max_age):
       | select(.kind == "pr" and .retired == null and .error == null
           and (.observation.state | IN("open","merged")))
       | {pr:.url,fixes:(.observation.fixes // [])}] as $fix_prs
+  | ([$saved[] | .task as $task | .records[]
+      | select(.error == null and .observation != null and .retired == null)
+      | select({task:$task,url:.url} as $pair | $known | index($pair))]
+      | group_by(.url)
+      | map(group_by(.checked_at // "") | last | first | {key:.url,value:.})
+      | from_entries) as $observations
   | [$known[] as $k
     | ([$saved[] | select(.task == $k.task) | .records[] | select(.url == $k.url)] | first) as $record
     | ([$input.backlog.records[]? | select(.structured and
@@ -97,16 +103,18 @@ def projected($input; $saved; $now; $max_age):
        | {head:(.pr.head | select(. != null and . != "")), merge_authority:(.merge_authority // "unknown")}] | first) as $task
     | ($task.head // null) as $recorded_head
     | ($task.merge_authority // "unknown") as $merge_authority
-    | ($record.observation // {}) as $o
-    | (if $record.error == null and $record.observation != null and ($o.head | sha) then $o.head else null end) as $observed_head
-    | (($record.checked_at // "") | try fromdateiso8601 catch null) as $checked
+    | ($observations[$k.url] // $record) as $evidence
+    | ($evidence.observation // {}) as $o
+    | ($record.kind // (if ($k.url | contains("/issues/")) then "issue" else "pr" end)) as $kind
+    | (if $evidence.error == null and $evidence.observation != null and ($o.head | sha) then $o.head else null end) as $observed_head
+    | (($evidence.checked_at // "") | try fromdateiso8601 catch null) as $checked
     | (($checked != null and ($now - $checked) >= 0 and ($now - $checked) <= $coverage_age)
-       and (if $record.kind == "pr" then $observed_head != null
-            else $record.error == null and $record.observation != null end)
+       and (if $kind == "pr" then $observed_head != null
+            else $evidence.error == null and $evidence.observation != null end)
        and ($k.url | supported_url)) as $fresh
     | (($checked != null and ($now - $checked) >= 0 and ($now - $checked) <= $max_age)
-       and (if $record.kind == "pr" then $observed_head != null
-            else $record.error == null and $record.observation != null end)
+       and (if $kind == "pr" then $observed_head != null
+            else $evidence.error == null and $evidence.observation != null end)
        and ($k.url | supported_url)) as $evidence_fresh
     | ([$fix_prs[] | select(any(.fixes[]; . == $k.url)) | .pr] | first) as $fix_pr
     | (($o.checks // []) | latest_checks) as $checks
@@ -139,7 +147,7 @@ def projected($input; $saved; $now; $max_age):
        elif $active != null then {actor:"fleet",reason:("owning task is " + $active.state),priority:3}
        elif ($fresh | not) then
          {actor:"not_recently_checked",reason:"contribution not recently checked"}
-       elif $record.kind == "issue" then
+       elif $kind == "issue" then
          if $o.ready and $fix_pr != null then {actor:"nobody",reason:("ready-for-pr work is carried by fix PR " + $fix_pr)}
          elif $o.ready then {actor:"fleet",reason:"filed issue is ready-for-pr"}
          else {actor:"maintainer",reason:"awaiting issue triage"} end
@@ -156,8 +164,8 @@ def projected($input; $saved; $now; $max_age):
          {actor:"fleet",reason:"checks green; merge is authorized by delivery posture"}
        elif $o.can_merge == true then {actor:"captain",reason:"checks green; merge approval needed"}
        else {actor:"maintainer",reason:"delivery awaits the maintainer"} end) as $action
-    | $k + {kind:($record.kind // (if ($k.url | contains("/issues/")) then "issue" else "pr" end)),
-         checked_at:$record.checked_at,checked:$fresh,head:($observed_head // $recorded_head // $o.head),verdict:$verdict,reviews:$reviews,
+    | $k + {kind:$kind,
+         checked_at:$evidence.checked_at,checked:$fresh,head:($observed_head // $recorded_head // $o.head),verdict:$verdict,reviews:$reviews,
          draft:$o.draft,mergeable:$o.mergeable,review_decision:$o.review_decision,
          distinct_checks:($checks | length),missing_verdicts:(($no_verdict | length) + (($o.absent_checks // []) | length)),
          pending_checks:($pending | length),failed_checks:($failed | length),
