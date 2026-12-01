@@ -66,8 +66,8 @@
 # steering inbox holds no unhandled message; and the gate is clean. An agent
 # that is not idle may still park when the control plane positively proves it
 # stopped (bin/fm-control-lib.sh fm_control_agent_stop_proof: no agent in the
-# endpoint, or the endpoint proven gone), as after a machine restart; a live or
-# unclassifiable agent still refuses. Crew state reads such a worker as
+# endpoint, or the endpoint proven gone), as after a machine restart; a non-idle
+# agent without that proof still refuses. Crew state reads such a worker as
 # unknown, so its log's current declaration must then be done or paused. A worker
 # whose current status declaration is done while its no-mistakes run is held
 # at the ci gate (crew state parked at ci, with no human decision outstanding)
@@ -81,11 +81,11 @@
 # acquires the same inbox-delivery lock as fm-send, checks once more that the
 # agent is idle or proven stopped and the inbox empty, writes
 # state/<id>.review-park marked pending=1, stops the agent with
-# bin/fm-control.sh exit (endpoint, branch, PR, task record, brief, and copy all
-# stay), rewrites the record without pending once the stop is confirmed, and
+# bin/fm-control.sh exit (any surviving endpoint, branch, PR, task record, brief,
+# and copy all stay), rewrites the record without pending once the stop is confirmed, and
 # appends a declared paused: line to the task's status log (reported upward in a
 # secondmate home). A refusal before the pending record leaves no record and the
-# agent running; a lease already taken stays until teardown, which is harmless.
+# agent untouched; a lease already taken stays until teardown, which is harmless.
 # A pending record is watched, relaunches on feedback only once its stop is
 # confirmed, because a relaunch replaces the agent, and crew state reads it as
 # parking. Each tick promotes a pending record to parked once its agent is

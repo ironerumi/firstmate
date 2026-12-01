@@ -2,7 +2,10 @@
 # Firstmate watcher.
 # Classifies supervision wakes in bash. In normal mode it absorbs benign wakes
 # and keeps blocking; it queues and exits only for actionable wakes.
-# The no-verb signal and stale path is absorb-only-on-positive-evidence: a wake
+# Stale panes first pass the optional silent-done filter documented in
+# docs/configuration.md "Silent done stale panes"; the stale contract below
+# applies only to panes that filter does not absorb.
+# The no-verb signal and remaining stale path is absorb-only-on-positive-evidence: a wake
 # is absorbed only when the crew shows it is still working through an actively
 # running no-mistakes step or a backend busy signal. A home that opts in with
 # config/turnend-churn-absorb lets a bare turn-end also use bounded pane churn
