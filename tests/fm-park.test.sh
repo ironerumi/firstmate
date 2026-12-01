@@ -529,7 +529,14 @@ test_park_accepts_an_agent_proven_stopped() {
   rc=0; out=$(run_park "$w" park lane 2>&1) || rc=$?
   [ "$rc" = 0 ] || fail "stopped-stale-busy: exit $rc: $out"
   [ "$(cat "$w/control.log")" = "lane exit" ] || fail "stopped-stale-busy: expected one control exit, got $(cat "$w/control.log")"
-  pass "park accepts a finished worker whose agent is proven stopped, even over a stale busy record, and stops it through control exit"
+  # The no-run fallback also reports unknown when the endpoint is gone.
+  w=$(make_stopped_world park-stopped-endpoint-gone)
+  printf 'state: unknown · source: none · backend target gone: fm:fm-lane (agent gone, pane shell remains)\n' > "$w/crew-state"
+  rc=0; out=$(run_park "$w" park lane 2>&1) || rc=$?
+  [ "$rc" = 0 ] || fail "stopped-endpoint-gone: exit $rc: $out"
+  [ "$(cat "$w/control.log")" = "lane exit" ] || fail "stopped-endpoint-gone: expected one control exit"
+  [ -e "$w/state/lane.review-park" ] || fail "stopped-endpoint-gone: no park record"
+  pass "park accepts a finished worker whose agent is proven stopped on the pane or endpoint-gone fallback, even over a stale busy record, and stops it through control exit"
 }
 
 test_park_refuses_a_live_or_unproven_agent() {
@@ -555,7 +562,7 @@ test_park_refuses_a_live_or_unproven_agent() {
 }
 
 test_park_refuses_a_stopped_agent_that_has_not_finished() {
-  local w
+  local w crew_line variant=0
   # The log's current declaration is not a ready report.
   w=$(make_stopped_world park-stopped-working)
   printf 'working [at=2]: addressing the review\n' >> "$w/state/lane.status"
@@ -571,12 +578,28 @@ test_park_refuses_a_stopped_agent_that_has_not_finished() {
   printf 'state: working · source: run-step · validating (fixing)\n' > "$w/crew-state"
   expect_park_refused "$w" stopped-run-working "the worker has not finished at a ready report"
 
+  # An unreadable run inventory cannot prove that validation stopped, even
+  # when the agent is gone and the log still holds an old done report.
+  for crew_line in \
+    'state: unknown · source: run-step · run inventory unavailable; run id: 01RUN' \
+    'state: unknown · source: run-step · run inventory unreadable; run ids: 01RUN, 02RUN' \
+    'state: unknown · source: run-step · backend target gone: fm:fm-lane' \
+    'state: unknown · source: none · backend unreachable (tmux endpoint state: unreadable)' \
+    'state: unknown · source: none · no backend target recorded' \
+    'state: unknown · source: pane · another uncertainty' \
+    'state: unknown · source: remote-endpoint · remote endpoint missing on host'; do
+    variant=$((variant + 1))
+    w=$(make_stopped_world "park-stopped-unknown-$variant")
+    printf '%s\n' "$crew_line" > "$w/crew-state"
+    expect_park_refused "$w" "stopped-unknown-$variant" "the worker has not finished at a ready report"
+  done
+
   # An unread instruction refuses before the agent is even classified.
   w=$(make_stopped_world park-stopped-inbox)
   mkdir -p "$w/state/lane.inbox"
   printf 'schema=fm-task-inbox.v1\n--\nanswer the review\n' > "$w/state/lane.inbox/001.msg"
   expect_park_refused "$w" stopped-inbox "an instruction is waiting in the steering inbox"
-  pass "a stopped agent still refuses to park without a ready report, under a working run, or with an unread instruction"
+  pass "a stopped agent still refuses to park without a ready report, under a working or unknown run, on any other uncertainty, or with an unread instruction"
 }
 
 # Starts a park whose stop hangs and kills it outright in the middle of it.
