@@ -1,0 +1,8 @@
+Local synthetic queue BEFORE pruning foo:
+1796287131	1	check	parked-gate-foo-01SYNTHETIC-ci-abc123	check: ask-user gate parked: task=foo run=01SYNTHETIC step=ci
+1796287131	2	check	parked-gate-foo-bar-01SYNTHETIC-ci-abc123	check: ask-user gate parked: task=foo-bar run=01SYNTHETIC step=ci
+1796287131	3	check	parked-gate-other-01SYNTHETIC-ci-abc123	check: ask-user gate parked: task=other run=01SYNTHETIC step=ci
+Local synthetic queue AFTER pruning foo:
+1796287131	2	check	parked-gate-foo-bar-01SYNTHETIC-ci-abc123	check: ask-user gate parked: task=foo-bar run=01SYNTHETIC step=ci
+1796287131	3	check	parked-gate-other-01SYNTHETIC-ci-abc123	check: ask-user gate parked: task=other run=01SYNTHETIC step=ci
+Exact-task result: foo removed; foo-bar and unrelated task other preserved.

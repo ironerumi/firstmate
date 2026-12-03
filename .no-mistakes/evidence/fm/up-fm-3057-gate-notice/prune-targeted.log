@@ -1,0 +1,2 @@
+ok - task pruning removes its parked-gate notice and preserves another task's notice
+ok - pruning foo preserves foo-bar's parked-gate notice

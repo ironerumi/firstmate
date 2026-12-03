@@ -1,0 +1,1 @@
+ok - an existing symlinked status stays indeterminate until a readable regular record exists
