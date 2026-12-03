@@ -6451,25 +6451,32 @@ branch_sync:
   pass 'same-head run with an unverified ULID timestamp reports unknown'
 }
 
-# A green-CI release ends a run with the terminal status `checks_passed`. Every
-# reader of the run-status word must treat it as it treats `completed`.
+# A green-CI release ends a run with the terminal status `checks_passed`, and an
+# `axi handoff` ends it with `handed_off`. Every reader of the run-status word
+# must treat both as it treats `completed`.
 test_checks_passed_run_status_reads_like_completed() {
+  assert_open_pr_success_status checks_passed checks-passed
+  assert_open_pr_success_status handed_off handed-off
+}
+
+assert_open_pr_success_status() {  # <status-word> <outcome-word>
+  local status=$1 outcome=$2
   reset_fakes
   local d head short out released url=https://github.com/o/r/pull/9
   local old_id=01M00000000000000000000000 new_id=01M10000000000000000000000
-  d=$(new_case checks-passed-status)
+  d=$(new_case "$outcome-status")
   make_repo_on_branch "$d/wt" fm/released
   head=$(git -C "$d/wt" rev-parse HEAD)
   short=${head:0:8}
   make_fakebin "$d" >/dev/null
   fm_write_meta "$d/state/released.meta" "window=fm:fm-released" "worktree=$d/wt" "kind=ship"
-  released=$(run_passed_with_pr fm/released "$url" | sed 's/status: completed/status: checks_passed/; s/outcome: passed/outcome: checks-passed/')
+  released=$(run_passed_with_pr fm/released "$url" | sed "s/status: completed/status: $status/; s/outcome: passed/outcome: $outcome/")
   FM_FAKE_AXI_HOME="count: 1 of 1 total
 runs[1]{id,branch,status,head,pr}:
-  \"01RUN\",fm/released,checks_passed,$head,\"$url\""
+  \"01RUN\",fm/released,$status,$head,\"$url\""
   FM_FAKE_AXI_STATUS=$released
   FM_FAKE_AXI_STATUS_RUN=$released
-  FM_FAKE_RUNS_LIST="  checks_passed fm/released $short 2026-12-01 12:00 $url"
+  FM_FAKE_RUNS_LIST="  $status fm/released $short 2026-12-01 12:00 $url"
   out=$(run_crew_state "$d" released)
   assert_contains "$out" 'state: done' 'a released run reads done'
   assert_contains "$out" 'checks green: PR ready for review' 'the release outcome supplies the detail'
@@ -6500,18 +6507,18 @@ runs[1]{id,branch,status,head,pr}:
   # The bare status names a newer live run than the released inventory row.
   FM_FAKE_AXI_HOME="count: 2 of 2 total
 runs[2]{id,branch,status,head,pr}:
-  \"$old_id\",fm/released,checks_passed,$head,\"\"
+  \"$old_id\",fm/released,$status,$head,\"\"
   \"$new_id\",fm/released,running,$head,\"\""
   FM_FAKE_AXI_STATUS=$(run_running fm/released | sed "s/01RUN/$new_id/")
   FM_FAKE_AXI_STATUS_RUN=$(printf '%s\n' "$released" | sed "s/01RUN/$old_id/")
   export "FM_FAKE_AXI_STATUS_RUN_$new_id=$FM_FAKE_AXI_STATUS"
   FM_FAKE_RUNS_LIST="  running fm/released $short 2026-12-01 12:00
-  checks_passed fm/released $short 2026-12-01 11:00"
+  $status fm/released $short 2026-12-01 11:00"
   out=$(run_crew_state "$d" released)
   assert_contains "$out" 'state: working' 'a newer live run replaces a released inventory row'
   assert_contains "$out" "$new_id" 'the live replacement is identified'
   unset "FM_FAKE_AXI_STATUS_RUN_$new_id"
-  pass 'checks_passed run status reads like completed'
+  pass "$status run status reads like completed"
 }
 
 # Overview order B (recorded newer-first): a bare AXI status can lag the
