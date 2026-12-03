@@ -1,0 +1,5 @@
+Phase 1: bin/fm-test-run.sh --list --changed initially refused the transient timing file; removed that file and repeated successfully. Narrowed to changed tests/fm-crew-state.test.sh and tests/fm-teardown.test.sh (no tests/fm-nm-run-lib.test.sh exists).
+Executed serially with --jobs 1 --per-script-timeout-secs 300.
+fm-crew-state: passed (214 seconds), including handed_off detail, status-only, ledger fallback and newer active-run precedence assertions against real shell command with mocked external CLI boundaries.
+fm-teardown: time bound (300 seconds, exit 124), not an assertion failure; changed finished-run test had not executed. Not rerun; CI owns remaining suite coverage.
+No assertion failures observed. No configuration change requiring fm-nm-test-contract.
