@@ -1,0 +1,29 @@
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1
+ERROR non-lab request refused
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+ERROR non-lab request refused
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+ERROR non-lab request refused
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1
+ERROR non-lab request refused
+POST /api/graphql HTTP/1.1
+GET /api/v3/repos/example/repo/branches/main HTTP/1.1
+GET /api/v3/repos/example/repo/rules/branches/main?per_page=100 HTTP/1.1

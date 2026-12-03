@@ -1,0 +1,97 @@
+[
+  {
+    "name": "foreground-on",
+    "result": "pass",
+    "exit": -15
+  },
+  {
+    "name": "foreground-off",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "foreground-unread",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "away-on",
+    "result": "pass",
+    "exit": -15
+  },
+  {
+    "name": "away-off",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "away-unread",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "retained-on",
+    "result": "pass",
+    "exit": -15
+  },
+  {
+    "name": "retained-off",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "retained-unread",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "foreground-notdone",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "foreground-on-flag",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "foreground-on-status",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "foreground-on-inbox",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "away-on-flag",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "away-on-status",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "away-on-inbox",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "retained-on-flag",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "retained-on-status",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "retained-on-inbox",
+    "result": "pass",
+    "exit": 0
+  }
+]

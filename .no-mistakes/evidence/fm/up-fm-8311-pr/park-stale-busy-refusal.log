@@ -1,0 +1,6 @@
+fm-park: refusing to park lane: the worker has not finished at a ready report (state: working · source: pane · harness busy (claude-hook))
+
+--- park record ---
+(absent)
+--- final status ---
+done [at=1]: PR ready for review

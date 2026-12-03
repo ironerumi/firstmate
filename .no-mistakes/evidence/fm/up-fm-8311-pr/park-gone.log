@@ -1,0 +1,6 @@
+fm-park: refusing to park lane: the agent is not idle (unknown missing) and not proven stopped (unproven)
+
+--- park record ---
+(absent)
+--- final status ---
+done [at=1]: PR ready for review

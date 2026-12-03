@@ -1,5 +1,9 @@
-foreground/unread: PASS; watcher exit=0; stale queue rows=1; instruction retained=True
-stale: primary:fm-done
+stale: fm-lab-local:fm-done
 
+--- persisted triage ---
+(none)
+--- durable wake queue ---
+1796280516	1	stale	fm-lab-local:fm-done	stale: fm-lab-local:fm-done
 
-1796122273	1	stale	primary:fm-done	stale: primary:fm-done
+--- outcome ---
+stale wake emitted and durably queued

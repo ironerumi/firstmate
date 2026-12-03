@@ -1,0 +1,7 @@
+Live scope: real fm-watch.sh against private tmux shells with synthetic done/status/inbox inputs; real fm-park.sh, fm-crew-state.sh, fm-control.sh and installed gh against a localhost HTTPS forge emulator with disposable token and synthetic PRs. No remote forge validation. Claude guard uses the actual installed CLI at its trust prompt with a synthetic busy-hook record; no prompt submitted, trust granted, or login validated.
+
+Setup corrections: an absent tmux window is correctly unproven, not a supported gone-endpoint proof. A bare shell plus a stale busy hook correctly remains refused by crew state. Automatic park is detached; the final driver waits for its outcome report and collects it through a second tick. One initial evidence collector incorrectly required a triage file even on a direct wake; corrected and all watcher cases re-driven.
+
+Non-live coverage: focused fm-park tests exercised supported gone-endpoint acceptance, live/unproven refusal, unresolved inventory refusal during selection and final readiness, and steering races. These tests use boundary stubs and are not live evidence. Live inventory-outage injection and supported gone-backend lifecycle validation were blocked by a caller restriction.
+
+All disposable homes, local servers, tmux servers and owned watchers were stopped and removed. No source changes. No lint, full suite, publication or CI phase executed.

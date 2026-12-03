@@ -1,0 +1,11 @@
+stale: fm-lab-local:fm-done
+
+--- persisted triage ---
+[2026-12-03T15:49:14+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): fm-lab-local:fm-done
+[2026-12-03T15:49:16+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): fm-lab-local:fm-done
+
+--- durable wake queue ---
+1796280559	1	stale	fm-lab-local:fm-done	stale: fm-lab-local:fm-done
+
+--- outcome ---
+stale wake emitted and durably queued

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "park-stopped",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "park-stale-busy-refusal",
+    "result": "pass",
+    "exit": 1
+  },
+  {
+    "name": "park-automatic",
+    "result": "pass",
+    "exit": 0
+  },
+  {
+    "name": "park-unread-refusal",
+    "result": "pass",
+    "exit": 1
+  },
+  {
+    "name": "park-unfinished-refusal",
+    "result": "pass",
+    "exit": 1
+  },
+  {
+    "name": "park-draft-refusal",
+    "result": "pass",
+    "exit": 3
+  },
+  {
+    "name": "park-ci-refusal",
+    "result": "pass",
+    "exit": 3
+  },
+  {
+    "name": "park-dirty-refusal",
+    "result": "pass",
+    "exit": 1
+  }
+]

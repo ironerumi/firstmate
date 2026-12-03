@@ -1,0 +1,11 @@
+parked lane: PR https://fm-lab.invalid/example/repo/pull/7 clean at 85cde9b7030a; agent stopped
+
+--- park record ---
+pr=https://fm-lab.invalid/example/repo/pull/7
+head=85cde9b7030a284f2712494ecbbaaf969be5c854
+parked_at=1796280812
+slot_leased=no
+
+--- final status ---
+done [at=1]: PR ready for review
+paused [at=1796280813]: parked on review: PR https://fm-lab.invalid/example/repo/pull/7 clean at 85cde9b7030a; agent stopped, relaunches on review activity

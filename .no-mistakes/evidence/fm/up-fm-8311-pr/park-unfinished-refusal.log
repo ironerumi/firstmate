@@ -1,0 +1,6 @@
+fm-park: refusing to park lane: the worker has not finished at a ready report (state: unknown · source: pane · harness state unavailable (unknown missing))
+
+--- park record ---
+(absent)
+--- final status ---
+working [at=2]: unfinished

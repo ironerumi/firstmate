@@ -1,5 +1,9 @@
-retained/unread: PASS; watcher exit=0; stale queue rows=1; instruction retained=True
-stale: primary:fm-done (idle 501s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
+stale: fm-lab-local:fm-done (idle 501s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
 
+--- persisted triage ---
+(none)
+--- durable wake queue ---
+1796280528	1	stale	fm-lab-local:fm-done	stale: fm-lab-local:fm-done (idle 501s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
 
-1796122310	1	stale	primary:fm-done	stale: primary:fm-done (idle 501s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
+--- outcome ---
+stale wake emitted and durably queued

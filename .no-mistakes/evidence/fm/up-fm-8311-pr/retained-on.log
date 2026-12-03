@@ -1,7 +1,9 @@
-retained/on: PASS; watcher exit=-15; stale queue rows=0; instruction retained=True
-Terminated: 15             sleep "$POLL"
 
-[2026-12-01T19:51:38+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
-[2026-12-01T19:51:42+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
-[2026-12-01T19:51:45+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): primary:fm-done
+--- persisted triage ---
+[2026-12-03T15:48:42+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): fm-lab-local:fm-done
+[2026-12-03T15:48:44+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): fm-lab-local:fm-done
 
+--- durable wake queue ---
+(empty)
+--- outcome ---
+silent across completed polls; no wake; timer cleared
