@@ -1,0 +1,28 @@
+fm-gate-refuse: gate agent lifecycle permitted only against lab home {run-worktree}/.test-live/home
+REFUSED: tmux endpoint 'fm-lab:absent' is malformed or does not belong to task terminal; preserving task state.
+fm-gate-refuse: gate agent lifecycle permitted only against lab home {run-worktree}/.test-live/home
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  2 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  repair a missing or failed watcher cycle with the Pi tool fm_watch_arm_pi, or restart Pi with -e {run-worktree}/.pi/extensions/fm-primary-turnend-guard.ts -e {run-worktree}/.pi/extensions/fm-primary-pi-watch.ts if the extensions are not loaded.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+teardown: reaping leaked worktree process(es) for terminal: 54836
+A new version of treehouse is available: v3.1.8+ironerumi.c9b155e → v3.1.8
+Run "treehouse update" to update
+
+🌳 Worktree returned to pool.
+teardown terminal complete (window fm-lab:fm-terminal, worktree {run-worktree}/.test-live/pool/.treehouse/teardown-project-114b09/1/teardown-project)
+Backlog: terminal just finished (config/backlog-backend selects manual editing). Update {run-worktree}/.test-live/home/data/backlog.md - move terminal to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+fm-gate-refuse: gate agent lifecycle permitted only against lab home {run-worktree}/.test-live/home
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: reaping leaked worktree process(es) for terminal: 63853
+A new version of treehouse is available: v3.1.8+ironerumi.c9b155e → v3.1.8
+Run "treehouse update" to update
+
+🌳 Worktree returned to pool.
+teardown terminal complete (window fm-lab:fm-terminal, worktree {run-worktree}/.test-live/pool/.treehouse/teardown-project-114b09/1/teardown-project)
+Backlog: terminal just finished (config/backlog-backend selects manual editing). Update {run-worktree}/.test-live/home/data/backlog.md - move terminal to Done, keep Done to the 10 most recent, then re-scan Queued and dispatch only work whose blockers are gone and date is due.
+After handed_off teardown, stored run status remains: handed_off
+Task metadata removed; terminal run was not aborted.

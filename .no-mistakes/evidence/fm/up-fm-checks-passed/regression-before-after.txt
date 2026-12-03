@@ -1,0 +1,14 @@
+Stored synthetic status: checks_passed
+$ bash .test-live/base/bin/fm-crew-state.sh released
+state: unknown · source: run-step · unrecognized run status; run ids: 01M10000000000000000000000; last reported run id: 01M10000000000000000000000
+
+$ bash bin/fm-crew-state.sh released
+state: done · source: run-step · checks green: PR ready for review · run: 01M10000000000000000000000 · pr=https://example.invalid/lab/repo/pull/1
+
+Stored synthetic status: handed_off
+$ bash .test-live/base/bin/fm-crew-state.sh released
+state: unknown · source: run-step · unrecognized run status; run ids: 01M10000000000000000000000; last reported run id: 01M10000000000000000000000
+
+$ bash bin/fm-crew-state.sh released
+state: done · source: run-step · checks green: PR ready for review · run: 01M10000000000000000000000 · pr=https://example.invalid/lab/repo/pull/1
+

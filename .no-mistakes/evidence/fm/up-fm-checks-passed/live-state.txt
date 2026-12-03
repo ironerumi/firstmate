@@ -1,0 +1,130 @@
+
+=== synthetic stored run status=completed; expected crew state=done (author intent) ===
+$ no-mistakes axi
+bin: ~/.no-mistakes/bin/no-mistakes
+description: "Validate your code changes through the no-mistakes pipeline - automated code review, tests, lint, docs, push, PR, and CI - before they reach the configured push target. Use when the user asks to run no-mistakes, gate or ship or validate their changes, push safely, asks you to do a task and then validate it, or invokes /no-mistakes."
+repo: {run-worktree}/.test-live/project
+current_branch: fm/released
+daemon: stopped
+count: 1 of 1 total
+runs[1]{id,branch,status,head,pr}:
+  "01M10000000000000000000000",fm/released,completed,5a54b9e9,"https://example.invalid/lab/repo/pull/1"
+help[4]: "Run `no-mistakes axi run --intent \"<what the user set out to accomplish>\"` to validate your changes","Commit post-pipeline follow-up work on top of the existing branch so every pipeline fix commit remains present. Never abort-and-restart, reset, or replace the branch in a way that drops prior gate-fix commits.",The calling agent drives AXI gates but does not replace the configured pipeline agent; run `no-mistakes doctor` if no native agent or ACP runner is available,"How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)"
+
+$ no-mistakes axi status --run 01M10000000000000000000000
+run:
+  id: "01M10000000000000000000000"
+  branch: fm/released
+  status: completed
+  head: 5a54b9e9
+  head_sha: 5a54b9e9b63e991313ce8209b3999d56cde938d7
+  verification_plan: none
+  pr: "https://example.invalid/lab/repo/pull/1"
+  findings: none
+  steps[0]:
+outcome: passed
+
+$ no-mistakes runs
+  completed    fm/released          5a54b9e9  2026-12-04 02:44  https://example.invalid/lab/repo/pull/1
+
+$ bin/fm-crew-state.sh released
+state: done · source: run-step · run passed: PR state unknown (no PR identity) · run: 01M10000000000000000000000 · pr=https://example.invalid/lab/repo/pull/1
+
+
+=== synthetic stored run status=checks_passed; expected crew state=done (author intent) ===
+$ no-mistakes axi
+bin: ~/.no-mistakes/bin/no-mistakes
+description: "Validate your code changes through the no-mistakes pipeline - automated code review, tests, lint, docs, push, PR, and CI - before they reach the configured push target. Use when the user asks to run no-mistakes, gate or ship or validate their changes, push safely, asks you to do a task and then validate it, or invokes /no-mistakes."
+repo: {run-worktree}/.test-live/project
+current_branch: fm/released
+daemon: stopped
+count: 1 of 1 total
+runs[1]{id,branch,status,head,pr}:
+  "01M10000000000000000000000",fm/released,checks_passed,5a54b9e9,"https://example.invalid/lab/repo/pull/1"
+help[4]: "Run `no-mistakes axi run --intent \"<what the user set out to accomplish>\"` to validate your changes","Commit post-pipeline follow-up work on top of the existing branch so every pipeline fix commit remains present. Never abort-and-restart, reset, or replace the branch in a way that drops prior gate-fix commits.",The calling agent drives AXI gates but does not replace the configured pipeline agent; run `no-mistakes doctor` if no native agent or ACP runner is available,"How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)"
+
+$ no-mistakes axi status --run 01M10000000000000000000000
+run:
+  id: "01M10000000000000000000000"
+  branch: fm/released
+  status: checks_passed
+  head: 5a54b9e9
+  head_sha: 5a54b9e9b63e991313ce8209b3999d56cde938d7
+  verification_plan: none
+  pr: "https://example.invalid/lab/repo/pull/1"
+  findings: none
+  steps[0]:
+outcome: checks-passed
+
+$ no-mistakes runs
+  checks_passed fm/released          5a54b9e9  2026-12-04 02:44  https://example.invalid/lab/repo/pull/1
+
+$ bin/fm-crew-state.sh released
+state: done · source: run-step · checks green: PR ready for review · run: 01M10000000000000000000000 · pr=https://example.invalid/lab/repo/pull/1
+
+
+=== synthetic stored run status=handed_off; expected crew state=done (author intent) ===
+$ no-mistakes axi
+bin: ~/.no-mistakes/bin/no-mistakes
+description: "Validate your code changes through the no-mistakes pipeline - automated code review, tests, lint, docs, push, PR, and CI - before they reach the configured push target. Use when the user asks to run no-mistakes, gate or ship or validate their changes, push safely, asks you to do a task and then validate it, or invokes /no-mistakes."
+repo: {run-worktree}/.test-live/project
+current_branch: fm/released
+daemon: stopped
+count: 1 of 1 total
+runs[1]{id,branch,status,head,pr}:
+  "01M10000000000000000000000",fm/released,handed_off,5a54b9e9,"https://example.invalid/lab/repo/pull/1"
+help[4]: "Run `no-mistakes axi run --intent \"<what the user set out to accomplish>\"` to validate your changes","Commit post-pipeline follow-up work on top of the existing branch so every pipeline fix commit remains present. Never abort-and-restart, reset, or replace the branch in a way that drops prior gate-fix commits.",The calling agent drives AXI gates but does not replace the configured pipeline agent; run `no-mistakes doctor` if no native agent or ACP runner is available,"How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)"
+
+$ no-mistakes axi status --run 01M10000000000000000000000
+run:
+  id: "01M10000000000000000000000"
+  branch: fm/released
+  status: handed_off
+  head: 5a54b9e9
+  head_sha: 5a54b9e9b63e991313ce8209b3999d56cde938d7
+  verification_plan: none
+  pr: "https://example.invalid/lab/repo/pull/1"
+  findings: none
+  steps[0]:
+outcome: handed-off
+
+$ no-mistakes runs
+  handed_off   fm/released          5a54b9e9  2026-12-04 02:44  https://example.invalid/lab/repo/pull/1
+
+$ bin/fm-crew-state.sh released
+state: done · source: run-step · checks green: PR ready for review · run: 01M10000000000000000000000 · pr=https://example.invalid/lab/repo/pull/1
+
+
+=== synthetic stored run status=ci_monitor_interrupted; expected crew state=unknown (author intent) ===
+$ no-mistakes axi
+bin: ~/.no-mistakes/bin/no-mistakes
+description: "Validate your code changes through the no-mistakes pipeline - automated code review, tests, lint, docs, push, PR, and CI - before they reach the configured push target. Use when the user asks to run no-mistakes, gate or ship or validate their changes, push safely, asks you to do a task and then validate it, or invokes /no-mistakes."
+repo: {run-worktree}/.test-live/project
+current_branch: fm/released
+daemon: stopped
+count: 1 of 1 total
+runs[1]{id,branch,status,head,pr}:
+  "01M10000000000000000000000",fm/released,ci_monitor_interrupted,5a54b9e9,"https://example.invalid/lab/repo/pull/1"
+help[4]: "Run `no-mistakes axi run --intent \"<what the user set out to accomplish>\"` to validate your changes","Commit post-pipeline follow-up work on top of the existing branch so every pipeline fix commit remains present. Never abort-and-restart, reset, or replace the branch in a way that drops prior gate-fix commits.",The calling agent drives AXI gates but does not replace the configured pipeline agent; run `no-mistakes doctor` if no native agent or ACP runner is available,"How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)"
+
+$ no-mistakes axi status --run 01M10000000000000000000000
+run:
+  id: "01M10000000000000000000000"
+  branch: fm/released
+  status: ci_monitor_interrupted
+  head: 5a54b9e9
+  head_sha: 5a54b9e9b63e991313ce8209b3999d56cde938d7
+  verification_plan: none
+  pr: "https://example.invalid/lab/repo/pull/1"
+  findings: none
+  steps[0]:
+outcome: ci-monitor-interrupted
+
+$ no-mistakes runs
+  ci_monitor_interrupted fm/released          5a54b9e9  2026-12-04 02:44  https://example.invalid/lab/repo/pull/1
+
+$ bin/fm-crew-state.sh released
+state: unknown · source: run-step · unrecognized run status; run ids: 01M10000000000000000000000; last reported run id: 01M10000000000000000000000
+
+
+Live local state scenarios passed.
