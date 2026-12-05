@@ -1,0 +1,174 @@
+import os, subprocess as sp, pathlib as P, time, json, shutil
+ROOT=P.Path.cwd(); BASE=ROOT/'.live-validation'; E=P.Path('<evidence-directory>')
+ENV=os.environ.copy()
+for k in list(ENV):
+ if k.startswith(('FM_','HERDR_','REX_')) or k in ('TMUX','TERM_PROGRAM'): ENV.pop(k,None)
+ENV['PATH']='/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'; ENV['TERM']='xterm-256color'
+logs=[]; results=[]; children=[]; sock=None; lab=BASE/'home'; server=None; server_thread=None
+def run(args,env=None,ok=True):
+ p=sp.run([str(x) for x in args],env=env or ENV,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=40)
+ if ok and p.returncode: raise RuntimeError(str(args)+': '+p.stdout)
+ return p
+
+def product(args,env): return run([ROOT/'bin'/args[0],*args[1:]],env,False)
+def record(name,text):
+ logs.append('\n## '+name+'\n'+text); print(name+': '+text,flush=True)
+def mark_seen(state):
+ run(['bash','-c','. "$1/bin/fm-wake-lib.sh"; fm_wake_status_mark_current "$2" "$2/lane.status"','_',ROOT,state])
+def waitfor(pred,timeout=20):
+ end=time.monotonic()+timeout
+ while time.monotonic()<end:
+  if pred(): return True
+  time.sleep(.2)
+ return False
+try:
+ run(['bash',ROOT/'bin/fm-lab-home.sh','create',lab])
+ sockdir=run(['bash',ROOT/'bin/fm-lab-home.sh','tmux-dir',lab]).stdout.strip(); sock=f'{sockdir}/tmux-{os.getuid()}/proof'
+ P.Path(sock).parent.mkdir(mode=0o700,exist_ok=True)
+ def tm(*args): return run(['tmux','-S',sock,*args])
+ tm('new-session','-d','-x','100','-y','30','-s','proof','-n','fm-lane','-c',ROOT,'/bin/bash --noprofile --norc')
+ time.sleep(1)
+ ENV['TMUX']=tm('display-message','-p','-t','proof:fm-lane','#{socket_path},#{pid},0').stdout.strip()
+ ENV['FM_HOME']=str(lab)
+ # Watcher: real tmux shell, synthetic status/inbox, no backend or crew-state overrides.
+ for route in ['foreground','away','retained']:
+  for change in ['flag','inbox','status']:
+   state=lab/'state'; config=lab/'config'
+   for p in state.iterdir():
+    if p.is_dir(): shutil.rmtree(p)
+    else: p.unlink()
+   for p in config.iterdir(): p.unlink()
+   (state/'lane.meta').write_text('window=proof:fm-lane\nbackend=tmux\nkind=ship\nharness=claude\n')
+   (state/'lane.status').write_text('done [at=1]: ready for review, no PR yet\n')
+   mark_seen(state); (config/'done-stale-silent').touch()
+   key='v3.'+__import__('hashlib').sha256(b'proof:fm-lane').hexdigest()
+   if route=='away': (state/'.afk').write_text(str(int(time.time())))
+   if route=='retained':
+    (state/f'.stale-since-{key}').write_text(str(int(time.time())-500)); (state/f'.wedge-escalations-{key}').write_text('2')
+   env=ENV.copy(); env.update(FM_POLL='1',FM_SIGNAL_GRACE='1',FM_CHECK_INTERVAL='999999',FM_HEARTBEAT='999999',FM_STALE_ESCALATE_SECS='240')
+   out=BASE/f'{route}-{change}.out'
+   with out.open('w') as f: child=sp.Popen([ROOT/'bin/fm-watch.sh'],env=env,stdout=f,stderr=sp.STDOUT)
+   children.append(child)
+   assert waitfor(lambda:(state/f'.done-stale-silent-{key}').exists() or child.poll() is not None), 'no silent poll'
+   time.sleep(3)
+   assert child.poll() is None, out.read_text()
+   assert not (state/'.wake-queue').exists() or not (state/'.wake-queue').read_text(), 'wake while silent'
+   assert not (state/f'.stale-since-{key}').exists(), 'retained wedge timer'
+   original=tm('capture-pane','-p','-t','proof:fm-lane').stdout
+   silentlog=(state/'.watch-triage.log').read_text()
+   if change=='flag': (config/'done-stale-silent').unlink()
+   elif change=='inbox':
+    (state/'lane.inbox').mkdir(); (state/'lane.inbox/001.msg').write_text('schema=fm-task-inbox.v1\n--\nplease address review\n')
+   else:
+    with (state/'lane.status').open('a') as f:f.write('blocked [at=2]: needs design decision\n')
+    mark_seen(state)
+   assert waitfor(lambda:child.poll() is not None,30), 'unchanged pane did not rearm'
+   rc=child.wait(); text=out.read_text(); queue=(state/'.wake-queue').read_text()
+   assert 'stale: proof:fm-lane' in text and '\tstale\t' in queue,(rc,text,queue)
+   assert tm('capture-pane','-p','-t','proof:fm-lane').stdout==original,'pane changed'
+   assert not (state/f'.done-stale-silent-{key}').exists(),'silent marker retained'
+   if change=='inbox':assert (state/'lane.inbox/001.msg').exists()
+   record(f'watch-{route}-{change}',f'Real watcher exit={rc}; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after {change} changed.\n'+silentlog.splitlines()[-1]+'\n'+text+'Persisted wake: '+queue)
+   results.append({'name':f'watch-{route}-{change}','ok':True})
+ # Real crew-state/control/park, isolated repository and synthetic forge transport only.
+ state=lab/'state'; config=lab/'config'
+ for p in state.iterdir():
+  if p.is_dir():shutil.rmtree(p)
+  else:p.unlink()
+ for p in config.iterdir():p.unlink()
+ repo=BASE/'repo'; run(['git','init','-q','-b','fm/lane',repo]);
+ git=ENV.copy();git.update(GIT_AUTHOR_NAME='Fixture',GIT_AUTHOR_EMAIL='fixture@example.invalid',GIT_COMMITTER_NAME='Fixture',GIT_COMMITTER_EMAIL='fixture@example.invalid',GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_NOSYSTEM='1')
+ run(['git','-C',repo,'commit','-q','--allow-empty','-m','fixture'],git)
+ head=run(['git','-C',repo,'rev-parse','HEAD']).stdout.strip()
+ (state/'lane.meta').write_text(f'window=proof:fm-lane\nbackend=tmux\nendpoint_task_id=lane\nkind=ship\nharness=claude\nmode=no-mistakes\nworktree={repo}\nproject={repo}\nbranch=fm/lane\npr=https://github.com/example/repo/pull/7\n')
+ (state/'lane.status').write_text('done [at=1]: PR ready for review\n')
+ (state/'lane.check.sh').write_text('#!/bin/sh\nexit 0\n'); (state/'lane.check.sh').chmod(0o755)
+ # Public CLI readiness proves shell endpoint stopped, using actual process inventory.
+ p=product(['fm-crew-state.sh','lane'],ENV);record('real-crew-state',p.stdout)
+ p=product(['fm-park.sh','idle-check','lane'],ENV);record('stopped-ready',f'exit={p.returncode}\n'+p.stdout);assert p.returncode==0,p.stdout
+ # A foreground unknown process cannot be claimed stopped.
+ tm('send-keys','-t','proof:fm-lane','sleep 120','Enter');time.sleep(.5)
+ p=product(['fm-park.sh','idle-check','lane'],ENV);record('ambiguous-process',f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and 'not proven stopped' in p.stdout
+ tm('send-keys','-t','proof:fm-lane','C-c');time.sleep(.5)
+ for name,status,inbox in [('unfinished','working [at=2]: addressing review\n',False),('inbox','done [at=2]: ready\n',True),('job-wait','paused [wait=job] [at=2]: own job\n',False)]:
+  (state/'lane.status').write_text(status)
+  if inbox:(state/'lane.inbox').mkdir(exist_ok=True);(state/'lane.inbox/001.msg').write_text('schema=fm-task-inbox.v1\n--\nreview\n')
+  p=product(['fm-park.sh','park','lane'],ENV);record(name,f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and not (state/'lane.review-park').exists(),p.stdout
+  if inbox:shutil.rmtree(state/'lane.inbox')
+ # Boundary adapter supplies synthetic forge API responses, never lifecycle decisions.
+ fake=BASE/'transport';fake.mkdir(); gh=fake/'gh'
+ gh.write_text('#!/bin/bash\ncase "$*" in *"/rules/branches/"*) echo "[]";; *"/branches/"*) echo \'{"protected":false}\';; *--paginate*) jq -s . "$FM_HOME/forge.json";; *) cat "$FM_HOME/forge.json";; esac\n');gh.chmod(0o755)
+ forge={'data':{'repository':{'pullRequest':{'state':'OPEN','isDraft':False,'headRefOid':head,'baseRefName':'main','mergeable':'MERGEABLE','mergeStateStatus':'BLOCKED','reviewDecision':'REVIEW_REQUIRED','commits':{'nodes':[{'commit':{'oid':head,'committedDate':'2026-01-01T00:00:00Z','checkSuites':{'nodes':[{'createdAt':'2026-01-01T00:00:00Z'}]},'statusCheckRollup':{'state':'SUCCESS','contexts':{'nodes':[{'__typename':'CheckRun','name':'ci','status':'COMPLETED','conclusion':'SUCCESS','startedAt':'2026-01-01T00:00:00Z','completedAt':'2026-01-01T00:00:00Z'}],'pageInfo':{'hasNextPage':False}}}}}]},'reviewThreads':{'totalCount':0,'nodes':[]},'reviews':{'totalCount':1,'nodes':[{'author':{'login':'coderabbitai','__typename':'Bot'},'state':'COMMENTED','body':'lgtm','submittedAt':'2026-01-01T00:05:00Z','updatedAt':'2026-01-01T00:05:00Z','commit':{'oid':head}}]},'comments':{'totalCount':0,'nodes':[],'pageInfo':{'hasNextPage':False,'endCursor':None}}}}}}
+ (lab/'forge.json').write_text(json.dumps(forge))
+ # Real gh talks TLS to a strictly local forge emulator. No CLI replacement,
+ # production token, credential store, or upstream request is involved.
+ import ssl, http.server, threading
+ (BASE/'tls.cnf').write_text('[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=api.github.com\n[ext]\nsubjectAltName=DNS:api.github.com\nbasicConstraints=CA:TRUE\n')
+ run(['openssl','req','-new','-x509','-newkey','rsa:2048','-nodes','-days','1','-config',BASE/'tls.cnf','-keyout',BASE/'key.pem','-out',BASE/'cert.pem'])
+ ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(BASE/'cert.pem',BASE/'key.pem')
+ api_requests=[]
+ class Api(http.server.BaseHTTPRequestHandler):
+  def log_message(self,*a):pass
+  def respond(self):
+   length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length) if length else b''
+   api_requests.append(self.command+' '+self.path)
+   if '/rules/branches/' in self.path:data=[]
+   elif '/branches/' in self.path:data={'protected':False}
+   elif self.path=='/graphql':data=json.loads((lab/'forge.json').read_text())
+   else:self.send_error(404);return
+   content=json.dumps(data).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+  do_GET=respond
+  do_POST=respond
+ class Proxy(http.server.BaseHTTPRequestHandler):
+  def log_message(self,*a):pass
+  def do_CONNECT(self):
+   if self.path!='api.github.com:443':self.send_error(403);return
+   self.send_response(200);self.end_headers();self.wfile.flush()
+   with ctx.wrap_socket(self.connection,server_side=True) as connection:Api(connection,self.client_address,self.server)
+ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Proxy);server_thread=threading.Thread(target=server.serve_forever);server_thread.start()
+ env=ENV.copy();env.update(GH_CONFIG_DIR=str(lab/'gh-config'),GH_TOKEN='synthetic-local-only',SSL_CERT_FILE=str(BASE/'cert.pem'),HTTPS_PROXY=f'http://127.0.0.1:{server.server_port}',HTTP_PROXY=f'http://127.0.0.1:{server.server_port}',NO_PROXY='',no_proxy='')
+ (lab/'gh-config').mkdir()
+ (state/'lane.status').write_text('done [at=1]: PR ready for review\n')
+ p=product(['fm-park.sh','gate','lane'],env);record('synthetic-forge-gate',f'exit={p.returncode}\n'+p.stdout);assert p.returncode==0,p.stdout
+ p=product(['fm-park.sh','park','lane'],env);record('manual-park',f'exit={p.returncode}\n'+p.stdout);assert p.returncode==0,p.stdout
+ record('persisted-park-record',(state/'lane.review-park').read_text()+(state/'lane.status').read_text())
+ results.append({'name':'manual-park','ok':True})
+ (state/'lane.review-park').unlink()
+ (state/'lane.status').write_text('done [at=1]: PR ready for review\n')
+ (repo/'dirty.txt').write_text('uncommitted work\n')
+ p=product(['fm-park.sh','park','lane'],env);record('dirty-copy',f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and 'uncommitted' in p.stdout and not (state/'lane.review-park').exists()
+ (repo/'dirty.txt').unlink()
+ pr=forge['data']['repository']['pullRequest']
+ pr['isDraft']=True;(lab/'forge.json').write_text(json.dumps(forge))
+ p=product(['fm-park.sh','park','lane'],env);record('draft-pr',f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and 'draft' in p.stdout and not (state/'lane.review-park').exists()
+ pr['isDraft']=False
+ rollup=pr['commits']['nodes'][0]['commit']['statusCheckRollup'];rollup['state']='FAILURE';rollup['contexts']['nodes'][0]['conclusion']='FAILURE';(lab/'forge.json').write_text(json.dumps(forge))
+ p=product(['fm-park.sh','park','lane'],env);record('failing-ci',f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and not (state/'lane.review-park').exists()
+ rollup['state']='SUCCESS';rollup['contexts']['nodes'][0]['conclusion']='SUCCESS';(lab/'forge.json').write_text(json.dumps(forge))
+ (config/'park-on-review').touch()
+ p=product(['fm-park.sh','tick'],env);record('auto-tick',f'exit={p.returncode}\n'+p.stdout);assert p.returncode==0
+ assert waitfor(lambda:any(state.glob('.review-park-report-*')),30),'automatic action did not finish'
+ reports=list(state.glob('.review-park-report-*'));report=''.join(p.read_text() for p in reports)
+ assert 'parked lane:' in report and (state/'lane.review-park').exists() and 'pending=' not in (state/'lane.review-park').read_text(),report
+ record('auto-completed',report+(state/'lane.review-park').read_text());time.sleep(1)
+ record('actual-gh-local-emulator','Installed gh executable, isolated empty GH_CONFIG_DIR, synthetic token and fixture-only CA; all API transport terminated at localhost. Requests:\n'+'\n'.join(api_requests))
+ # A genuinely absent tmux window is unproven, never a license to park.
+ (state/'lane.review-park').unlink();(state/'lane.status').write_text('done [at=1]: PR ready\n')
+ meta=(state/'lane.meta').read_text();(state/'lane.meta').write_text(meta.replace('proof:fm-lane','proof:fm-missing'))
+ p=product(['fm-park.sh','park','lane'],env);record('unproven-missing-endpoint',f'exit={p.returncode}\n'+p.stdout);assert p.returncode!=0 and 'unproven' in p.stdout and not (state/'lane.review-park').exists()
+ (state/'lane.meta').write_text(meta)
+except Exception as exc:
+ record('DRIVER ERROR',repr(exc));raise
+finally:
+ if server:
+  server.shutdown();server.server_close();server_thread.join()
+ for child in children:
+  if child.poll() is None:child.terminate()
+  try:child.wait(timeout=10)
+  except sp.TimeoutExpired:child.kill();child.wait()
+ if sock:
+  run(['tmux','-S',sock,'kill-server'],ok=False)
+  run(['bash',ROOT/'bin/fm-lab-home.sh','teardown',lab],ok=False)
+ text='\n'.join(logs).replace(str(ROOT),'<worktree>').replace(str(BASE),'<fixture>')
+ (E/'local-product-transcript.txt').write_text(text)
+ (E/'local-results.json').write_text(json.dumps(results,indent=2))

@@ -1,0 +1,6 @@
+Harness: 2.1.337 (Claude Code)
+Actual foreground-agent classifier: alive
+fm-park.sh park lane: exit=1
+fm-park: refusing to park lane: the agent is not idle (unknown missing) and not proven stopped (alive)
+
+No forged agent, busy-state, or crew-state response; real Claude process left untouched by refusal. No model prompt submitted.

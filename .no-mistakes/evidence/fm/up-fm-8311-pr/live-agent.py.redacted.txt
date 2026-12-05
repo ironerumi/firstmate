@@ -1,0 +1,28 @@
+import os,pathlib as P,subprocess as S,time
+R=P.Path.cwd();H=R/'.live-validation/cli-home';E=P.Path('<evidence-directory>/live-agent.txt');env=os.environ.copy()
+for k in list(env):
+ if k.startswith(('FM_','HERDR_','REX_')) or k in ('TMUX','TERM_PROGRAM'):env.pop(k,None)
+env['PATH']='/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin';env['FM_HOME']=str(H)
+def run(a,check=True):
+ p=S.run([str(x) for x in a],env=env,stdout=S.PIPE,stderr=S.STDOUT,text=True,timeout=30)
+ if check and p.returncode:raise RuntimeError(p.stdout)
+ return p
+sock=None;log=[]
+try:
+ run(['bash',R/'bin/fm-lab-home.sh','create',H]);d=run(['bash',R/'bin/fm-lab-home.sh','tmux-dir',H]).stdout.strip();sock=f'{d}/tmux-{os.getuid()}/fm-lab';P.Path(sock).parent.mkdir(mode=0o700,exist_ok=True)
+ cli='<installed-claude-command>'
+ version=run([cli,'--version']).stdout.strip();log.append('Harness: '+version)
+ run(['tmux','-S',sock,'new-session','-d','-x','100','-y','30','-s','primary','-n','fm-live','-c',R,'-e',f'FM_HOME={H}','env -u NO_MISTAKES_GATE -u FM_GATE_REFUSE_BYPASS -u FM_ROOT_OVERRIDE -u FM_STATE_OVERRIDE -u FM_DATA_OVERRIDE -u FM_CONFIG_OVERRIDE -u FM_PROJECTS_OVERRIDE '+cli])
+ env['TMUX']=run(['tmux','-S',sock,'display-message','-p','-t','primary:fm-live','#{socket_path},#{pid},0']).stdout.strip()
+ time.sleep(8)
+ (H/'state/lane.meta').write_text(f'window=primary:fm-live\nbackend=tmux\nendpoint_task_id=lane\nkind=ship\nharness=claude\nmode=no-mistakes\nworktree={R}/.live-validation/repo\nproject={R}/.live-validation/repo\nbranch=fm/lane\npr=https://github.com/example/repo/pull/7\n')
+ (H/'state/lane.status').write_text('done [at=1]: old ready report\n');(H/'state/lane.check.sh').write_text('#!/bin/sh\nexit 0\n')
+ p=run(['bash','-c','. "$1/bin/fm-backend.sh"; fm_backend_agent_state tmux primary:fm-live','_',R]);log.append('Actual foreground-agent classifier: '+p.stdout)
+ assert p.stdout=='alive',p.stdout
+ p=run([R/'bin/fm-park.sh','park','lane'],False);log.append(f'fm-park.sh park lane: exit={p.returncode}\n'+p.stdout)
+ assert p.returncode!=0 and 'not proven stopped (alive)' in p.stdout and not (H/'state/lane.review-park').exists(),p.stdout
+ log.append('No forged agent, busy-state, or crew-state response; real Claude process left untouched by refusal. No model prompt submitted.')
+finally:
+ if sock:run(['tmux','-S',sock,'kill-server'],False);run(['bash',R/'bin/fm-lab-home.sh','teardown',H],False)
+ E.write_text('\n'.join(log).replace(str(R),'<worktree>'))
+ print('\n'.join(log))

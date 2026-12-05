@@ -1,0 +1,166 @@
+
+## watch-foreground-flag
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after flag changed.
+[2026-12-05T09:29:41+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430583	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-foreground-inbox
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after inbox changed.
+[2026-12-05T09:29:47+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430590	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-foreground-status
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after status changed.
+[2026-12-05T09:29:55+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430598	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-away-flag
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after flag changed.
+[2026-12-05T09:30:02+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430605	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-away-inbox
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after inbox changed.
+[2026-12-05T09:30:10+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430613	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-away-status
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after status changed.
+[2026-12-05T09:30:17+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430620	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-retained-flag
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after flag changed.
+[2026-12-05T09:30:24+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430627	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-retained-inbox
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after inbox changed.
+[2026-12-05T09:30:31+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430634	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## watch-retained-status
+Real watcher exit=0; opt-in done + empty inbox stayed silent for repeated polls; unchanged real pane rearmed after status changed.
+[2026-12-05T09:30:39+0900] absorbed stale (done with no unread instruction, config/done-stale-silent): proof:fm-lane
+stale: proof:fm-lane
+Persisted wake: 1796430642	1	stale	proof:fm-lane	stale: proof:fm-lane
+
+
+## real-crew-state
+state: unknown · source: pane · harness state unavailable (unknown missing)
+
+
+## stopped-ready
+exit=0
+
+
+## ambiguous-process
+exit=1
+the agent is not idle (unknown missing) and not proven stopped (unclassified)
+
+
+## unfinished
+exit=1
+fm-park: refusing to park lane: the worker has not finished at a ready report (state: unknown · source: pane · harness state unavailable (unknown missing))
+
+
+## inbox
+exit=1
+fm-park: refusing to park lane: an instruction is waiting in the steering inbox
+
+
+## job-wait
+exit=1
+fm-park: refusing to park lane: the worker declared a wait for its own running job (paused [wait=job])
+
+
+## synthetic-forge-gate
+exit=0
+clean head=ed3e0bfb8a1069cfda57222c6af593a6bc775f25
+
+
+## manual-park
+exit=0
+parked lane: PR https://github.com/example/repo/pull/7 clean at ed3e0bfb8a10; agent stopped
+
+
+## persisted-park-record
+pr=https://github.com/example/repo/pull/7
+head=ed3e0bfb8a1069cfda57222c6af593a6bc775f25
+parked_at=1796430646
+slot_leased=no
+done [at=1]: PR ready for review
+paused [at=1796430646]: parked on review: PR https://github.com/example/repo/pull/7 clean at ed3e0bfb8a10; agent stopped, relaunches on review activity
+
+
+## dirty-copy
+exit=1
+fm-park: refusing to park lane: the local copy has uncommitted changes
+
+
+## draft-pr
+exit=3
+fm-park: refusing to park lane: the PR is a draft 3
+
+
+## failing-ci
+exit=3
+fm-park: refusing to park lane: CI is failure on head ed3e0bfb8a10 3
+
+
+## auto-tick
+exit=0
+
+
+## auto-completed
+parked lane: PR https://github.com/example/repo/pull/7 clean at ed3e0bfb8a10; agent stopped
+pr=https://github.com/example/repo/pull/7
+head=ed3e0bfb8a1069cfda57222c6af593a6bc775f25
+parked_at=1796430649
+slot_leased=no
+
+
+## actual-gh-local-emulator
+Installed gh executable, isolated empty GH_CONFIG_DIR, synthetic token and fixture-only CA; all API transport terminated at localhost. Requests:
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+POST /graphql
+GET /repos/example/repo/branches/main
+GET /repos/example/repo/rules/branches/main?per_page=100
+
+## unproven-missing-endpoint
+exit=1
+fm-park: refusing to park lane: the agent is not idle (unknown missing) and not proven stopped (unproven)

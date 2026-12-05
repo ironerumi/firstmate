@@ -1,0 +1,5 @@
+[
+  {"command":"bash tests/fm-park.test.sh","exit":0,"seconds":241.40,"log":"fm-park.log","live":false},
+  {"command":"bash tests/fm-watch-triage.test.sh","exit":0,"seconds":1104.04,"log":"fm-watch-triage.log","live":false},
+  {"command":"bash tests/fm-control.test.sh","exit":0,"seconds":148.78,"log":"fm-control.log","live":false}
+]

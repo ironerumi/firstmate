@@ -1,0 +1,7 @@
+Targeted supplemental tests: bash tests/fm-park.test.sh and bash tests/fm-control.test.sh both exited 0.
+Live: actual watcher, crew-state, control and park commands; actual tmux foreground process inventory; real installed Claude Code 2.1.337; actual gh TLS requests terminated exclusively at a localhost synthetic forge emulator with isolated config and synthetic token. No GitHub tenant/production validation claimed.
+Foreground, away-marker and retained-timer watcher paths stayed silent for done + empty inbox + opt-in; all rearmed on unchanged panes for flag removal, unread instruction, or non-done latest status.
+Manual and automatic parking persisted completed records for a stopped shell endpoint. Live/unproven processes, unfinished status, unread inbox, job wait, dirty worktree, draft PR and failing CI refused.
+Not live: supported-backend gone-endpoint acceptance and unresolved active-run inventory refusal. Supplemental stub-based tests are not live evidence for those boundaries.
+Setup retries fixed a missing private socket subdirectory and a deliberately narrowed PATH missing macOS md5; neither was a product defect.
+All started watchers, Claude session, private tmux servers and local forge server were stopped and awaited. Temporary fixtures were removed after evidence capture.

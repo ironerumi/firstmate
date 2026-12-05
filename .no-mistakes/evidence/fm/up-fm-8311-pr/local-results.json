@@ -1,97 +1,42 @@
 [
   {
-    "name": "foreground-on",
-    "result": "pass",
-    "exit": -15
+    "name": "watch-foreground-flag",
+    "ok": true
   },
   {
-    "name": "foreground-off",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-foreground-inbox",
+    "ok": true
   },
   {
-    "name": "foreground-unread",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-foreground-status",
+    "ok": true
   },
   {
-    "name": "away-on",
-    "result": "pass",
-    "exit": -15
+    "name": "watch-away-flag",
+    "ok": true
   },
   {
-    "name": "away-off",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-away-inbox",
+    "ok": true
   },
   {
-    "name": "away-unread",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-away-status",
+    "ok": true
   },
   {
-    "name": "retained-on",
-    "result": "pass",
-    "exit": -15
+    "name": "watch-retained-flag",
+    "ok": true
   },
   {
-    "name": "retained-off",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-retained-inbox",
+    "ok": true
   },
   {
-    "name": "retained-unread",
-    "result": "pass",
-    "exit": 0
+    "name": "watch-retained-status",
+    "ok": true
   },
   {
-    "name": "foreground-notdone",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "foreground-on-flag",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "foreground-on-status",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "foreground-on-inbox",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "away-on-flag",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "away-on-status",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "away-on-inbox",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "retained-on-flag",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "retained-on-status",
-    "result": "pass",
-    "exit": 0
-  },
-  {
-    "name": "retained-on-inbox",
-    "result": "pass",
-    "exit": 0
+    "name": "manual-park",
+    "ok": true
   }
 ]
