@@ -1,5 +1,4 @@
-Command: bash tests/fm-control.test.sh
-Deterministic fixtures and external CLI fakes; not live endpoint evidence.
+FM_TEST_BEGIN 2026-12-07T06:13:45Z tests/fm-control.test.sh family=backend-dispatch expected_gate_skip=none
 ok - fm-control exit: every verified harness gets its own verified exit command
 ok - fm-control exit: a recorded OpenCode major picks /exit (1.x) or Ctrl-U then Ctrl-C (2.x)
 ok - fm-control exit: OpenCode 2.x retries Ctrl-C exactly once while the agent is still alive
@@ -13,6 +12,7 @@ ok - fm-control interrupt: opencode needs a double Escape, claude a single one
 ok - fm-control: a harness with no verified control mechanics is refused, not guessed at
 ok - fm-control-lib: a recorded harness resolves to its verified adapter without guessing
 ok - fm-control-lib: only a runtime's own recorded session has a relaunch resume form
+ok - fm-control-lib: a Claude relaunch resumes only a recorded, transcript-backed session of the same harness
 ok - fm-control: prefixed recorded harnesses reach interrupt and exit mechanics
 ok - fm-control-lib: the backend key matrix matches each adapter's real send-key surface
 ok - fm-control-lib: adapter capability is per task kind, not per adapter alone
@@ -49,5 +49,8 @@ ok - fm-control interrupt: grok reports delivery without claiming cancellation
 ok - fm-control interrupt: grok's idle footer does not confirm cancellation
 ok - fm-control: a lifecycle command to a secondmate is unmarked and opens no reply expectation
 ok - fm-control's arrival leaves fm-send's from-firstmate marking untouched
-
-Exit status: 0
+FM_TEST_END 2026-12-07T06:20:15Z tests/fm-control.test.sh exit=0 duration_ms=389928 gate_skip=false
+FM_TEST_SUMMARY total=1 failed=0 skipped_gate=0 duration_ms=390158
+FM_TEST_SUMMARY_FAMILY family=backend-dispatch count=1 duration_ms=389928 failed=0
+FM_TEST_SLOWEST rank=1 script=tests/fm-control.test.sh duration_ms=389928
+fm-test-run: wrote timing artifact: .test-phase-results/fm-control.json

@@ -1,5 +1,4 @@
-Command: bash tests/fm-watch-triage.test.sh
-Deterministic fixtures and external CLI fakes; not live endpoint evidence.
+FM_TEST_BEGIN 2026-12-07T06:13:45Z tests/fm-watch-triage.test.sh family=watcher-wake-lock expected_gate_skip=none
 1..111
 ok - legacy-colliding endpoints wake independently and never revert to legacy memory
 ok - a 180-byte session and 64-byte task retain bounded markers and produce a stale wake
@@ -9,7 +8,7 @@ ok - model progress extends only opted-in bounds and obsolete stream episodes re
 ok - stream close, progress, and replacement cancel publication after queue and recovery lock waits
 ok - stream close, progress, and replacement cancel publication after queue and recovery lock waits
 ok - stream close, progress, and replacement cancel publication after queue and recovery lock waits
-rm: $WORKTREE/.test-phase-tmp/fm-watch-triage-tests.T2m2IS/pi-counter-uncapped/state/.wedge-escalations-v3.3d897044a2604c1fe9201075846767cbb8859b9fb6c1ad55f279b3eb3bfd591c: is a directory
+rm: /private/var/folders/l8/tyd57dc53v3938ttkwmw5kgr0000gp/T/fm-watch-triage-tests.oxNyAQ/pi-counter-uncapped/state/.wedge-escalations-v3.3d897044a2604c1fe9201075846767cbb8859b9fb6c1ad55f279b3eb3bfd591c: is a directory
 ok - stream count writes and cap truncation defend failures while uncapped delivery continues
 ok - a capped stream that resumes and stalls before rearming starts a fresh episode
 ok - status_span_has_actionable: benign absorbed, captain events surfaced, classified events not re-fired
@@ -88,31 +87,9 @@ ok - silent done panes re-arm foreground, away and retained stale handling when 
 ok - with done-stale-silent on, a done worker with an empty steering inbox raises no stale wake
 ok - with done-stale-silent absent, a done worker's stale pane still wakes
 ok - away done panes stay quiet only with the flag enabled and inbox empty
-ok - retained done timers cannot wedge-escalate unless the flag is off or inbox unread
-ok - with done-stale-silent on, a done worker with an unhandled steering message still wakes
-ok - with done-stale-silent on, a worker whose latest status is not done still wakes
-ok - a stale terminal-looking status is overridden and absorbed while a run is actively working, then wedge-escalated
-ok - provably-working non-terminal stale is absorbed on first sight, then wedge-escalated past the threshold
-ok - consecutive wedge escalations on the same pane accumulate and demand deep inspection at the threshold
-ok - a pane becoming active again resets the consecutive wedge-escalation counter
-ok - a record whose endpoint is dead or missing reports itself once and is never re-escalated
-ok - a live wedged agent, an unattributable one, and an unreadable endpoint escalate unchanged
-ok - with config/wedge-evidence-guards absent no guard runs and the ladder, timing and wording are unchanged
-ok - a CRITICAL guard defers one window at a time, the cap escalates naming the guard, and the run survives a restart
-ok - a guard that times out, fails, answers malformed, UNKNOWN or WARNING, or is untrusted leaves the ladder unchanged
-ok - a gone endpoint is reported before any guard is asked, so a guard never defers it
-ok - the once-only gone report re-arms when the endpoint comes back, and reports a later death again
-ok - a second death after a same-window relaunch reports in full without a live probe, and an unchanged dead pane stays silent
-ok - a successor's byte-identical dead display reports in full, and the same incarnation still absorbs
-ok - parked-gate reads share a bounded cycle and resume at deferred ships
-ok - partial-budget ships resume first and random restart leaders cover both ships
-ok - with config/parked-gate-wake absent a parked human-owed gate wakes nothing
-ok - a parked human-owed gate wakes once per run, step and findings checksum, past a paused: line
-ok - a parked-gate wake remains queued when delivery is not acknowledged
-ok - a parked human-owed gate on a ship with no status log still wakes
-ok - an existing symlinked status stays indeterminate until a readable regular record exists
-ok - a parked gate with a decision record for its run stays quiet, while another run's record does not
-ok - a running step, a crewmate-owed gate, an unkeyable verdict and a scout do not wake
-FM_TEST_COMPLETE
-
-Exit status: 0
+not ok - tests/fm-watch-triage.test.sh exceeded the per-script bound of 1500s and was terminated
+FM_TEST_END 2026-12-07T06:38:45Z tests/fm-watch-triage.test.sh exit=124 duration_ms=1500302 gate_skip=false
+FM_TEST_SUMMARY total=1 failed=1 skipped_gate=0 duration_ms=1500516
+FM_TEST_SUMMARY_FAMILY family=watcher-wake-lock count=1 duration_ms=1500302 failed=1
+FM_TEST_SLOWEST rank=1 script=tests/fm-watch-triage.test.sh duration_ms=1500302
+fm-test-run: wrote timing artifact: .test-phase-results/fm-watch-triage.json

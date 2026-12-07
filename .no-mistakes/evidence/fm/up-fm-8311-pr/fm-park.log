@@ -1,5 +1,4 @@
-Command: bash tests/fm-park.test.sh
-Deterministic fixtures and external CLI fakes; not live endpoint evidence.
+FM_TEST_BEGIN 2026-12-07T06:13:45Z tests/fm-park.test.sh family=pr-forge expected_gate_skip=none
 1..47
 ok - github gate: clean PR parks, and draft, closed, conflict, behind, unknown mergeability, CI pending/failing/absent, changes requested, unresolved and unread threads each refuse
 ok - github gate and merge guard agree on reruns, keeping unfinished, undated, tied, unrelated, and unread failures unclean
@@ -49,5 +48,8 @@ ok - a cleanup request for a PR the lane no longer names is dropped without a te
 ok - an action report survives until the tick has recorded its wake, then is reported once
 ok - a merge-time cleanup waits for a relaunch of the same lane that is under way
 FM_TEST_COMPLETE
-
-Exit status: 0
+FM_TEST_END 2026-12-07T06:22:46Z tests/fm-park.test.sh exit=0 duration_ms=540707 gate_skip=false
+FM_TEST_SUMMARY total=1 failed=0 skipped_gate=0 duration_ms=540976
+FM_TEST_SUMMARY_FAMILY family=pr-forge count=1 duration_ms=540707 failed=0
+FM_TEST_SLOWEST rank=1 script=tests/fm-park.test.sh duration_ms=540707
+fm-test-run: wrote timing artifact: .test-phase-results/fm-park.json

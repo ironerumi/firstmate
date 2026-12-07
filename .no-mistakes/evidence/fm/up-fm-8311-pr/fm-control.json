@@ -1,0 +1,31 @@
+{
+  "families": [
+    {
+      "count": 1,
+      "duration_ms": 389928,
+      "failed": 0,
+      "name": "backend-dispatch"
+    }
+  ],
+  "finished_at": "2026-12-07T06:20:15Z",
+  "run_id": "fm-test-run-1796624025452-57449",
+  "scripts": [
+    {
+      "duration_ms": 389928,
+      "exit": 0,
+      "expected_gate_skip": "none",
+      "family": "backend-dispatch",
+      "gate_skip": false,
+      "gate_skip_reason": "",
+      "path": "tests/fm-control.test.sh"
+    }
+  ],
+  "selection": "scripts;jobs=1",
+  "started_at": "2026-12-07T06:13:45Z",
+  "summary": {
+    "duration_ms": 390158,
+    "failed": 0,
+    "skipped_gate": 0,
+    "total": 1
+  }
+}
