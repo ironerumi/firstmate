@@ -42,11 +42,13 @@ make_lease_case() {
   printf '%s' "$proj" > "$d/fg"
   : > "$d/treehouse-log"
   : > "$d/herdr-log"
+  : > "$d/pane-exports"
   cat > "$fb/treehouse" <<'SH'
 #!/usr/bin/env bash
 set -u
 D=$FM_FAKE_DIR
 printf '%s\n' "$*" >> "$D/treehouse-log"
+[ "${1:-}" != --root ] || shift 2
 if [ -f "$D/model.json" ] && [ "${1:-}" = get ]; then
   id=${4:-}
   printf 'allocated %s\n' "$id" > "$D/events"
@@ -94,8 +96,9 @@ case "${1:-} ${2:-}" in
     exit 0 ;;
   'pane run' | 'pane send-text')
     payload=${4:-}
+    is_staged_launch=0
     case "$payload" in
-      ". '"*"'") staged=${payload#". '"}; staged=${staged%"'"}; [ ! -f "$staged" ] || payload=$(cat "$staged") ;;
+      ". '"*"'") staged=${payload#". '"}; staged=${staged%"'"}; is_staged_launch=1; [ ! -f "$staged" ] || payload=$(cat "$staged") ;;
     esac
     case "$payload" in
       'cd -- '*) path=${payload#cd -- }; path=${path#\'}; path=${path%\'}
@@ -111,6 +114,8 @@ case "${1:-} ${2:-}" in
         [ ! -f "$D/launch-send-fails" ] || exit 1
         printf '%s\n' "$payload" > "$D/launched-command"
         : > "$D/herdr-agent-live" ;;
+      'export '*)
+        [ "$is_staged_launch" = 0 ] && printf '%s\n' "$payload" >> "$D/pane-exports" ;;
     esac
     exit 0 ;;
   'agent get')
@@ -160,15 +165,43 @@ test_fresh_spawn_leases_and_moves_the_top_level_shell() {
   out=$(run_lease_spawn "$dir" "$id")
   status=$?
   expect_code 0 "$status" "spawn should succeed"$'\n'"$out"
-  assert_grep "get --lease --lease-holder $id" "$dir/fake/treehouse-log" \
-    "the task copy was not leased durably under the task id"
+  grep -Fqx -- "get --lease --lease-holder $id" "$dir/fake/treehouse-log" \
+    || fail "the task copy was not leased durably from Treehouse's default pool under the task id"
   ! grep -qx 'get' "$dir/fake/treehouse-log" \
     || fail "the interactive treehouse get opened a nested shell the restore cannot see"
   [ "$(cat "$dir/fake/cwd")" = "$dir/slot" ] \
     || fail "the pane's restorable top-level cwd is '$(cat "$dir/fake/cwd")', not the task copy"
   [ "$(cat "$dir/fake/cd-sends")" = 1 ] || fail "an immediately ready pane received a redundant cd"
+  grep -Fqx -- "export FM_HOME='$dir/home'" "$dir/fake/pane-exports" \
+    || fail "the herdr pane did not receive an explicit FM_HOME export before launch: $(cat "$dir/fake/pane-exports")"
+  local pane_seen
+  pane_seen=$(env -i HOME="$dir/user-home" PATH="$dir/fakebin:$PATH" TERM=xterm \
+    FM_HOME="$TMP_ROOT/foreign-main-home" \
+    /bin/sh -c "$(cat "$dir/fake/pane-exports")
+printf '%s\n' \"\${FM_HOME-unset}\"") \
+    || fail "replaying herdr pane pre-launch exports failed"
+  assert_equals "$dir/home" "$pane_seen" \
+    "the herdr pane pre-launch exports must override an inherited foreign FM_HOME"
   assert_grep "worktree=$dir/slot" "$dir/home/state/$id.meta" "meta did not record the leased copy"
-  pass "a fresh herdr spawn leases the copy and moves the pane's top-level shell into it"
+  pass "a fresh herdr spawn leases the copy, exports FM_HOME into the pane, and moves the pane's top-level shell into it"
+}
+
+test_local_secondmate_leases_from_its_own_pool() {
+  local id=lease-secondmate-pool dir out status root
+  dir=$(make_lease_case "$id")
+  mkdir -p "$dir/parent-home/state"
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' \
+    "$dir/parent-home" > "$dir/home/.fm-secondmate-parent"
+  root=$(FM_HOME="$dir/home" /bin/bash -c '. "$1" && fm_treehouse_spawn_root "$2"' \
+    _ "$ROOT/bin/fm-wake-lib.sh" "$dir/home")
+  [ -n "$root" ] || fail "a local secondmate spawn root was empty"
+  out=$(run_lease_spawn "$dir" "$id")
+  status=$?
+  expect_code 0 "$status" "a local secondmate's herdr spawn should succeed"$'\n'"$out"
+  grep -Fqx -- "--root $root get --lease --lease-holder $id" "$dir/fake/treehouse-log" \
+    || fail "a local secondmate's lease did not come from its own outside-home pool: $(cat "$dir/fake/treehouse-log")"
+  assert_grep "worktree=$dir/slot" "$dir/home/state/$id.meta" "meta did not record the leased copy"
+  pass "a local secondmate's herdr spawn leases its copy from a pool of its own clone"
 }
 
 test_failed_lease_refuses_without_a_record() {
@@ -374,19 +407,26 @@ assert not any(p['pane_id'] == 'old-pane-' + ident for p in state['panes'])
 PY
 }
 
+# Runs only as a background child, so its exports and sourced libraries stay
+# out of the test shell.
+projection_lock_holder_child() {
+  export PATH="$A/fakebin:$PATH" FM_FAKE_DIR="$D" FM_HOME="$A/home"
+  export FM_PROJECTION_FAKE="$ROOT/tests/fixtures/herdr-projection-fake.py"
+  # shellcheck source=/dev/null
+  . "$ROOT/bin/fm-wake-lib.sh"
+  # shellcheck source=/dev/null
+  . "$ROOT/bin/backends/herdr.sh"
+  local lock
+  lock=$(fm_backend_herdr_presentation_session_lock_path default) || exit 1
+  fm_lock_try_acquire "$lock" || exit 1
+  printf 'held\n' > "$D/events"
+  read -r -t 60 _ <&8
+  fm_lock_release "$lock"
+  printf 'released\n' > "$D/events"
+}
+
 projection_lock_holder() {
-  (export PATH="$A/fakebin:$PATH" FM_FAKE_DIR="$D" FM_HOME="$A/home"
-   export FM_PROJECTION_FAKE="$ROOT/tests/fixtures/herdr-projection-fake.py"
-   # shellcheck source=/dev/null
-   . "$ROOT/bin/fm-wake-lib.sh"
-   # shellcheck source=/dev/null
-   . "$ROOT/bin/backends/herdr.sh"
-   lock=$(fm_backend_herdr_presentation_session_lock_path default) || exit 1
-   fm_lock_try_acquire "$lock" || exit 1
-   printf 'held\n' > "$D/events"
-   read -r -t 60 _ <&8
-   fm_lock_release "$lock"
-   printf 'released\n' > "$D/events") &
+  projection_lock_holder_child &
   PROJECTION_PIDS+=("$!")
   projection_event held
 }
@@ -489,6 +529,7 @@ test_dropped_worktree_entry
 test_never_moving_worktree_entry
 
 test_fresh_spawn_leases_and_moves_the_top_level_shell
+test_local_secondmate_leases_from_its_own_pool
 test_failed_lease_refuses_without_a_record
 test_aborted_spawn_names_the_lease_it_keeps
 test_rolled_back_spawn_after_launch_names_the_lease_it_keeps

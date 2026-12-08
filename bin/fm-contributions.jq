@@ -1,6 +1,9 @@
 # Projection for fm-contributions.sh; its header owns the record contract.
 def supported_url:
   type == "string" and test("^https://github[.]com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/(pull|issues)/[1-9][0-9]*$");
+def contribution_kind: if split("/")[-2] == "issues" then "issue" else "pr" end;
+def unobserved_record:
+  {url:.,kind:contribution_kind,checked_at:null,error:null,observation:null,verdict:null,seen:[],pending:[],notified:[]};
 # Preserve legacy ownership and saved-record compatibility, including lookalike
 # hosts accepted by the historical regex; supported_url alone gates observation.
 # tests/fm-contributions.test.sh covers fresh, retained and mixed saved ownership.
@@ -17,7 +20,13 @@ def valid_record:
     and all(.seen[]; type == "string")
     and ((.notified // []) | type == "array" and all(.[]; type == "string"))
     and ((.threads // []) | type == "array" and all(.[]; (.key | type == "string")
-      and (.raised == null or (.raised | fromdateiso8601 | type == "number"))))
+      and (.raised == null or (.raised | fromdateiso8601 | type == "number"))
+      and (.acked == null or (.acked | fromdateiso8601 | type == "number"))))
+    and ((.unanswered // null) == null or (.unanswered | type == "object"
+      and (.source | type == "string") and (.author | type == "string")
+      and (.at | fromdateiso8601 | type == "number")
+      and (.raised == null or (.raised | fromdateiso8601 | type == "number"))
+      and (.acked == null or (.acked | fromdateiso8601 | type == "number"))))
     and (.error == null or (.error | type == "string"))
     and (.checked_at == null or (.checked_at | fromdateiso8601 | type == "number"))
     and (.retired == null or (.retired | (.actor == "captain")
@@ -44,12 +53,14 @@ def tracked_threads($previous; $events; $new_tokens; $now_iso):
     | (.token | split(":") | .[:2] | join(":")) as $key
     | {key:$key,type,source,author,at:(.at // null),
        raised:(([$previous[]? | select(.key == $key) | .raised] | first)
-         // (if .token | IN($new_tokens[]) then $now_iso else null end))}
+         // (if .token | IN($new_tokens[]) then $now_iso else null end)),
+       acked:([$previous[]? | select(.key == $key) | .acked] | first // null)}
       + (if .review_bot == true then {review_bot:true} else {} end)];
 def due_threads($threads; $now; $age):
   [$threads[] | (.at | try fromdateiso8601 catch null) as $at
-    | select($at != null and ($now - $at) >= $age
-      and (.raised == null or ($now - (.raised | fromdateiso8601)) >= $age))];
+    | (([(.acked | try fromdateiso8601 catch null), (.raised | try fromdateiso8601 catch null)] | map(select(. != null)) | max) // null) as $ref
+    | ($ref == null or ($now - $ref) >= $age) as $snoozed
+    | select($at != null and ($now - $at) >= $age and $snoozed)];
 def reraise_event($thread; $now; $now_iso):
   duration_text($now - ($thread.at | fromdateiso8601)) as $age
   | {token:("unanswered:" + $thread.key + ":" + $now_iso),type:"unanswered",thread:$thread.key,
@@ -110,7 +121,7 @@ def projected($input; $saved; $now; $max_age):
     | ($task.merge_authority // "unknown") as $merge_authority
     | ($observations[$k.url] // $record) as $evidence
     | ($evidence.observation // {}) as $o
-    | ($record.kind // (if ($k.url | contains("/issues/")) then "issue" else "pr" end)) as $kind
+    | ($record.kind // ($k.url | contribution_kind)) as $kind
     | (if $evidence.error == null and $evidence.observation != null and ($o.head | sha) then $o.head else null end) as $observed_head
     | (($evidence.checked_at // "") | try fromdateiso8601 catch null) as $checked
     | (($checked != null and ($now - $checked) >= 0 and ($now - $checked) <= $coverage_age)
@@ -142,7 +153,9 @@ def projected($input; $saved; $now; $max_age):
        elif $record.error != null then {actor:"fleet",reason:$record.error,priority:1}
        elif $stale then {actor:"fleet",reason:"STALE maintainer verdict; reassess the current head",priority:1}
        elif ($record.pending | length) > 0 then {actor:"fleet",priority:1,reason:(if all($record.pending[]; .review_bot == true)
-         then "incoming review-bot finding needs triage" else "incoming maintainer signal needs triage" end)}
+         then "incoming review-bot finding needs triage"
+         elif any($record.pending[]; .outside_reply == true) then "incoming issue reply needs triage"
+         else "incoming maintainer signal needs triage" end)}
        # Same-head responsibility survives coverage expiry, not a failed read or
        # an untriaged signal. Readiness is still projected independently below.
        elif $verdict != null and $observed_head != null then

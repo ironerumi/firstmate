@@ -24,8 +24,11 @@
 #   - no conflict, not behind its base, mergeability computed (GitHub mergeable
 #     MERGEABLE with mergeStateStatus CLEAN, BLOCKED or HAS_HOOKS; GitLab
 #     has_conflicts false with detailed_merge_status mergeable or not_approved);
-#   - CI green on the current head (GitHub statusCheckRollup SUCCESS on the
-#     head commit; GitLab head_pipeline success with its sha the MR's sha); no
+#   - CI green on the current head (GitHub statusCheckRollup SUCCESS or all
+#     checks green under github_checks_not_green in bin/fm-pr-lib.sh, which
+#     counts only when the gate read every check: a rollup with more than 100
+#     checks or with none falls back to the rollup state;
+#     GitLab head_pipeline success with its sha the MR's sha); no
 #     CI reported on the current head is not green. A GitHub head whose only
 #     failing or pending checks wait on a maintainer label counts as green: each
 #     such check is declared in config/label-gated-checks, one line per check,
@@ -62,7 +65,8 @@
 # refuses unless: the task is a ship with pr= and an armed merge poll
 # (state/<id>.check.sh); its backend can prove a stop and launch a replacement;
 # its local copy is clean with HEAD equal to the forge
-# head; bin/fm-crew-state.sh reads done or paused; the agent is idle; the
+# head; bin/fm-crew-state.sh reads done or paused and the declared wait is not a
+# paused [wait=job] line (the worker's own running job); the agent is idle; the
 # steering inbox holds no unhandled message; and the gate is clean. An agent
 # that is not idle may still park when the control plane positively proves it
 # stopped (bin/fm-control-lib.sh fm_control_agent_stop_proof: no agent in the
@@ -80,7 +84,7 @@
 # endpoint shell dies; bin/fm-teardown.sh's treehouse return releases it),
 # evaluates the gate again with --expect-head immediately before the stop,
 # acquires the same inbox-delivery lock as fm-send, rechecks the ready-report
-# requirement as well as agent quietness and the empty inbox, writes
+# requirement as well as agent quietness, the empty inbox and no declared job wait, writes
 # state/<id>.review-park marked pending=1, stops the agent with
 # bin/fm-control.sh exit (any surviving endpoint, branch, PR, task record, brief,
 # and copy all stay), rewrites the record without pending once the stop is confirmed, and
@@ -278,14 +282,37 @@ agent_idle() {  # <id>
   case "$verdict" in idle\ *) return 0 ;; *) return 1 ;; esac
 }
 
+# 0 when the worker's newest own declaration is a [wait=job] pause. The overdue
+# alert the supervisor writes for the lane, its answer, and captain-held lines
+# are not the worker's declarations and are read past.
+job_wait_declared() {  # <id>
+  local id=$1 line verb key tmp=$PARK_TMP/job-wait
+  [ -f "$STATE/$id.status" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    status_line_verb "$line" verb
+    case "$verb" in
+      "$FM_CLASSIFY_CAPTAIN_HELD_VERB_DEFAULT") continue ;;
+      blocked)
+        _fm_decision_key "$line" "" key || key=
+        [ "$key" != "paused-overdue-$id" ] || continue
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done < "$STATE/$id.status" > "$tmp" || return 0
+  status_is_job_wait "$(status_declared_wait_line "$tmp")"
+}
+
 # An agent that is idle, or that the control plane's stop proof
 # (fm_control_agent_stop_proof) shows is no longer running, with no instruction
-# waiting for it. Sets AGENT_QUIET to idle or stopped; prints the refusal and
-# returns 1 otherwise.
+# waiting for it and no declared wait for its own running job. Sets AGENT_QUIET
+# to idle or stopped; prints the refusal and returns 1 otherwise.
 AGENT_QUIET=
 agent_quiet() {  # <id>
   local meta proof
   AGENT_QUIET=
+  if job_wait_declared "$1"; then
+    echo "the worker declared a wait for its own running job (paused [wait=job])"; return 1
+  fi
   if find "$STATE/$1.inbox" -maxdepth 1 -name '*.msg' 2>/dev/null | grep -q .; then
     echo "an instruction is waiting in the steering inbox"; return 1
   fi
@@ -374,7 +401,7 @@ label_gated_json() {  # <host/owner/repo>
 GITHUB_QUERY='query($owner:String!,$repo:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$number){
   state isDraft headRefOid baseRefName mergeable mergeStateStatus reviewDecision
   labels(first:100){totalCount nodes{name}}
-  commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){nodes{createdAt}} statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name completedAt status conclusion} ... on StatusContext{context createdAt state}}}}}}}
+  commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){nodes{createdAt}} statusCheckRollup{state contexts(first:100){totalCount pageInfo{hasNextPage} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt} ... on StatusContext{context state createdAt}}}}}}}
   reviewThreads(first:100){totalCount nodes{isResolved comments(last:100){totalCount nodes{author{login __typename} createdAt updatedAt}}}}
   reviews(last:100){totalCount nodes{author{login __typename} state body submittedAt updatedAt commit{oid}}}
   comments(first:100,after:$endCursor){totalCount nodes{author{login __typename} createdAt updatedAt} pageInfo{hasNextPage endCursor}}
@@ -402,7 +429,9 @@ GITHUB_NORMALIZE='
                  else "none" end),
       blocked_other: (if ($p.mergeStateStatus // "UNKNOWN") | IN("CLEAN","BLOCKED","HAS_HOOKS","DIRTY","BEHIND","UNKNOWN","DRAFT","UNSTABLE")
                       then null else $p.mergeStateStatus end),
-      ci: (if $r == null then "none" elif $r.state == "SUCCESS" then "success"
+      ci: (if $r == null then "none"
+           elif $r.state == "SUCCESS" or ($checks_green and $r.contexts.pageInfo.hasNextPage == false
+             and ($r.contexts.nodes | length) > 0) then "success"
            elif ($r.state | IN("FAILURE","ERROR")) then "failure" else "pending" end),
       ci_label_wait: (
         ([$p.labels.nodes[]?.name]) as $labels
@@ -494,7 +523,7 @@ github_required_unreported() {  # <graphql-json>
 # required checks not yet reported on the head (null when unreadable), which
 # only the gate reads.
 snapshot() {  # <pr-url> [--required]
-  local url=$1 raw mr discussions enc secs snap missing complete gated
+  local url=$1 raw mr discussions enc secs snap missing complete rollup red gated
   fm_pr_url_parse "$url" || return 1
   case "$FM_PR_PROVIDER" in
     github)
@@ -512,8 +541,11 @@ snapshot() {  # <pr-url> [--required]
             totalCount:$pages[-1].comments.totalCount,
             pageInfo:$pages[-1].comments.pageInfo,
             nodes:[$pages[] | .comments.nodes[]?]})})}}}' 2>/dev/null) || return 1
+      rollup=$(printf '%s' "$raw" | jq -c '{statusCheckRollup: (.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [])}') || return 1
+      red=$(github_checks_not_green "$rollup") || return 1
       gated=$(label_gated_json "$FM_PR_HOST/$FM_PR_PATH") || return 1
-      snap=$(printf '%s' "$raw" | jq -c --argjson gated "$gated" "$GITHUB_NORMALIZE" 2>/dev/null) || return 1
+      snap=$(printf '%s' "$raw" | jq -c --argjson checks_green "$([ -z "$red" ] && echo true || echo false)" \
+        --argjson gated "$gated" "$GITHUB_NORMALIZE" 2>/dev/null) || return 1
       [ "${2-}" = --required ] || { printf '%s\n' "$snap"; return 0; }
       missing=$(github_required_unreported "$raw") || missing=null
       printf '%s' "$snap" | jq -c --argjson m "$missing" '. + {required_missing: $m}'

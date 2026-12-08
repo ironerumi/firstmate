@@ -57,7 +57,7 @@ test:
     The harness kills this step at 30 minutes and discards everything you have not yet returned, so an unreturned verdict is worth nothing and a partial one is worth a lot.
     Your first command is `T0=$(date +%s)`; before every phase and every scenario compute `$(( ($(date +%s) - T0) / 60 ))` minutes elapsed and obey the bounds below.
     Phase 1, always and first: list the suites with `bin/fm-test-run.sh --list --changed`, which is only an upper bound that over-selects dozens of scripts even for a one-line change.
-    Narrow it to the test scripts changed in the diff plus `tests/<name>.test.sh` for each changed `bin/<name>.sh` only when that suite path exists, and add another listed script only when it plainly exercises a changed file.
+    Narrow it to the test suites changed in the diff plus `tests/<name>.test.sh` for each changed `bin/<name>.sh` only when that suite path exists, and add another listed script only when it plainly exercises a changed file.
     Several lifecycle suites (fm-teardown, fm-session-start, fm-supervision-host, fm-watch-triage, fm-crew-state) take 4 to 18 minutes each, so run the existing narrowed scripts serially by path with `bin/fm-test-run.sh --jobs 1 --per-script-timeout-secs 300`, quickest first and those suites last.
     Start no new suite after minute 12; a suite that hits its per-script bound is reported untested with the reason `time bound` and is covered by CI, never as a failure and never rerun. A suite not started for another reason is reported with that actual reason.
     A suite that fails on its own assertions is reported failed and never rerun; never debug or fix inside this step.

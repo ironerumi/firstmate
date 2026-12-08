@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Shared marker-or-plain-checkout predicate for tracked hooks that must act only
-# in a genuine firstmate primary home.
+# Shared task-worker-exclusion and marker-or-plain-checkout predicate for
+# tracked hooks that must act only in a genuine firstmate primary home.
 # This file is sourced by hook entrypoints and has no side effects on source.
 # fm_primary_root_matches is split out so a caller can confirm primary-home
 # identity before its gitignored state dir exists, such as to create it.
@@ -19,22 +19,13 @@ fm_root_is_secondmate_home() {
   return 0
 }
 
-# Return 0 when this process runs in a ship or scout worker pane.
-# bin/fm-spawn.sh exports FM_TASK_ID into every such pane and into no
-# secondmate or primary session, so the environment, not anything the worktree
-# holds, decides the role.
-fm_is_worker_session() {
-  [ -n "${FM_TASK_ID:-}" ]
-}
-
 # Return 0 when $1 is a genuine primary root, regardless of whether its state
-# dir exists yet. A worker pane is never primary: a pool slot can still carry a
-# retired secondmate home's marker and state/, and those must not make it act as
-# a home. Otherwise a valid secondmate marker force-includes a linked secondmate
-# home, and only a plain checkout is primary, never a linked task worktree.
+# dir exists yet. A pane that FM_TASK_ID marks as a task worker never matches.
+# A valid secondmate marker force-includes a linked secondmate home. Otherwise
+# only a plain checkout is primary, never a linked task worktree.
 fm_primary_root_matches() {
   local root=$1 git_dir git_common_dir
-  ! fm_is_worker_session || return 1
+  [ -z "${FM_TASK_ID:-}" ] || return 1
   if ! fm_root_is_secondmate_home "$root"; then
     git_dir=$(git -C "$root" rev-parse --git-dir 2>/dev/null) || return 1
     git_common_dir=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null) || return 1
