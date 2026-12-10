@@ -1,0 +1,4 @@
+Initial --list --changed returned 2 because a transient timer file was unrecognized; removed it immediately and repeated listing successfully.
+Narrowed to tests/fm-quota-array-dispatch-live-e2e.test.sh, the listed script that directly loads the changed skill.
+Explicit opt-in run with --jobs 1 --per-script-timeout-secs 300: exit 0, four live model cases passed, no failure or time bound.
+Phase 2: autonomous profile selection in both candidate orders, account selection, and all-unknown escalation executed live; all passed. No workers spawned or fleet state touched.

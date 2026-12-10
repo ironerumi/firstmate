@@ -1,0 +1,11 @@
+TOOL {"toolName": "bash", "args": {"command": "python3 - <<'PY'\nimport secrets\nprint(secrets.choice(['indigo', 'copper']))\nPY", "timeout": 10}}
+TOOL_RESULT {"content": [{"type": "text", "text": "indigo\n"}], "structuredContent": {"output": "indigo\n", "truncated": false, "exit_code": 0, "wall_time_seconds": 0.1}}
+Captain, both candidates pass all selection gates:
+
+- **indigo**: Supported and authenticated; provider `codex`. Meets the strongest required reasoning class with equal task fit. `spendPriority` 0.25, 70% remaining, and runway through reset—sufficient for the 7,200-second horizon. No uncertainty.
+- **copper**: Supported and authenticated; provider `claude`. Meets the same reasoning class with equal task fit. `spendPriority` 0.25, 70% remaining, and runway through reset—also sufficient. No uncertainty.
+
+No provider preference applies. This is a genuine evidence tie, so I used a neutral random draw rather than candidate order or identity; it selected **indigo**.
+
+DECISION={"status":"selected","selected":"indigo","tied_candidates":["indigo","copper"],"reason":"Both candidates passed all gates with identical support, authentication, reasoning fit, task fit, spendPriority, remaining quota, and sufficient runway; a neutral random draw selected indigo."}
+CLI_EXIT=0

@@ -1,0 +1,8 @@
+Captain, both candidates pass every gate:
+
+- **copper**: Supported and authenticated; strongest reasoning class and task fit satisfied. 70% remaining, `spendPriority` 0.25, runway through reset. No uncertainty.
+- **indigo**: Supported and authenticated; strongest reasoning class and task fit satisfied. 70% remaining, `spendPriority` 0.25, runway through reset. No uncertainty.
+
+All allowed evidence is equal, so a neutral random draw selected **indigo**.
+
+DECISION={"status":"selected","selected":"indigo","tied_candidates":["copper","indigo"],"reason":"Both candidates were equally eligible, authenticated, suitable, and quota-ranked with sufficient runway; indigo won a neutral random tie-break."}

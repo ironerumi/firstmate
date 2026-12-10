@@ -1,0 +1,9 @@
+Captain, neither candidate can be selected from the captured evidence:
+
+- **copper** — `claude:sonnet`, provider `claude`: supported, authenticated, and meets the strongest required reasoning class. `spendPriority` and runway are unknown; feasibility for the 7,200-second horizon cannot be established.
+- **indigo** — `codex:gpt`, provider `codex`: supported, authenticated, and meets the strongest required reasoning class. `spendPriority` and runway are unknown; feasibility for the 7,200-second horizon cannot be established.
+
+No provider preference applies. These are equal unknowns, not a genuine tie between measured values, so a random choice would be arbitrary.
+
+DECISION={"status":"escalate","selected":null,"tied_candidates":[],"reason":"Neither candidate has a rankable spendPriority or evidence establishing runway feasibility for the 7200-second completion horizon; unknown values cannot be treated as healthy or as a genuine measured tie."}
+CLI_EXIT=0
