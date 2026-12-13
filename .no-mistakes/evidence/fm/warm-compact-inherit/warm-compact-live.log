@@ -1,0 +1,15 @@
+elapsed=4m; scenario: absent primary does not enable compaction
+unchanged: config/warm-compact
+Observed: no config/warm-compact file; real compaction gate disabled
+elapsed=4m; scenario: primary tunables transfer byte-exact and override a secondmate preference
+pushed: config/warm-compact
+Observed persisted bytes (cmp matched primary):
+# captain-owned tuning
+idle-seconds=901
+min-context-tokens=100007
+
+Real gate: enabled; idle-seconds=901 min-context-tokens=100007
+elapsed=4m; scenario: clearing primary removes secondmate opt-in even after local edit
+removed: config/warm-compact
+Observed: local opt-in removed; real compaction gate disabled
+All live receiver scenarios completed; disposable home cleaned on exit.

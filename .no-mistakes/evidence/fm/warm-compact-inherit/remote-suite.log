@@ -1,0 +1,12 @@
+FM_TEST_BEGIN 2026-12-13T13:47:50Z tests/fm-remote-inherit-generation.test.sh family=pure-contract-unit expected_gate_skip=none
+ok - older receiver generation usage refusal preserves inheritance at floor zero
+ok - missing sender counter recovers above the receiver under the sender transaction lock
+ok - lower, restored and same-generation conflicting sender counters recover
+ok - delayed older and conflicting same-generation payloads remain refused
+ok - racing pushes commit increasing generations through the shared sender transaction
+ok - malformed or unreadable generation state fails closed without changing inherited content
+FM_TEST_END 2026-12-13T13:47:53Z tests/fm-remote-inherit-generation.test.sh exit=0 duration_ms=2904 gate_skip=false
+FM_TEST_SUMMARY total=1 failed=0 skipped_gate=0 duration_ms=2939
+FM_TEST_SUMMARY_FAMILY family=pure-contract-unit count=1 duration_ms=2904 failed=0
+FM_TEST_SLOWEST rank=1 script=tests/fm-remote-inherit-generation.test.sh duration_ms=2904
+fm-test-run: wrote timing artifact: ~/.no-mistakes/evidence/01M9QTDYJYEBP7CWR5B2NMR2BM/remote-suite.json
