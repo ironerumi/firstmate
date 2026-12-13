@@ -15,8 +15,8 @@
 #   B) Inheritance. The primary pushes a declared, extensible set of LOCAL
 #      (gitignored) config items - config/crew-dispatch.json, config/crew-harness,
 #      config/backlog-backend, config/backend, config/herdr-presentation-spaces,
-#      config/startup-memory-budget, config/trace-context, and
-#      config/supervision-host-off -
+#      config/startup-memory-budget, config/trace-context,
+#      config/supervision-host-off, and config/warm-compact -
 #      down into each secondmate home's config/, so the secondmate's OWN crewmates,
 #      dispatch profiles, backlog backend, runtime-backend default, Herdr
 #      presentation choice, startup-memory budget, and trace context inherit the
@@ -565,6 +565,21 @@ test_propagate_lib() {
   [ "$(cat "$d/home2/config/supervision-host" 2>/dev/null)" = 'default haiku' ] \
     || fail "a secondmate's own supervision-host engine line was changed by convergence"
   rm -f "$src/supervision-host"
+
+  # 5c. the warm-cache compaction opt-in is inherited with the primary's
+  # tunables, and the real gate reads them in the secondmate home; clearing the
+  # primary's opt-in mirrors absence, which turns the secondmate's gate off.
+  printf 'idle-seconds=900\nmin-context-tokens=100000\n' > "$src/warm-compact"
+  propagate_inheritable_config "$src" "$d/home2/config"
+  [ "$(bash -c '. "$1"; fm_warm_compact_config "$2" && printf "%s %s" "$FM_WARM_COMPACT_IDLE" "$FM_WARM_COMPACT_MIN"' \
+    _ "$ROOT/bin/fm-warm-compact-lib.sh" "$d/home2/config")" = '900 100000' ] \
+    || fail "a secondmate did not inherit the primary's warm-compact opt-in and tunables"
+  rm -f "$src/warm-compact"
+  propagate_inheritable_config "$src" "$d/home2/config"
+  [ -e "$d/home2/config/warm-compact" ] && fail "clearing the primary's warm-compact was not mirrored downstream"
+  if bash -c '. "$1"; fm_warm_compact_config "$2"' _ "$ROOT/bin/fm-warm-compact-lib.sh" "$d/home2/config"; then
+    fail "a secondmate still warm-compacts after the primary cleared its opt-in"
+  fi
 
   # 6. nothing to propagate -> destination dir is never created (a true no-op)
   rm -rf "$d/src3" "$d/dest3"
