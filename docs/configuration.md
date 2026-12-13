@@ -444,7 +444,7 @@ A session that sits idle past the cache lifetime re-writes its whole context at 
 Compacting while the cache is still warm reads the old context at the read price, so the next turn writes only the summary.
 
 The feature is off when the file is absent.
-The file is local to each home and is not inherited.
+The file is inherited into secondmate homes under the primary-authoritative contract owned by [`secondmate-provisioning`](../.agents/skills/secondmate-provisioning/SKILL.md), so a primary that opts in opts every secondmate home in with the same tunables, and its absence removes their copy at convergence.
 The host reads it at every check, so creating or removing it needs no restart.
 It acts only on a home that runs the [supervision host](#supervision-host-configsupervision-host) beside a Claude primary, because the host's park is the primary's idle episode.
 
